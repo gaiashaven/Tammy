@@ -188,6 +188,40 @@ async def on_ready():
         except Exception as e:
             print(f"Slash command sync failed: {e}")
 
+
+TOOL_TAG_BLOCK_RE = re.compile(
+    r"<(?:tool_call|think)>.*?</(?:tool_call|think)>",
+    re.DOTALL | re.IGNORECASE,
+)
+QUERY_ATTR_RE = re.compile(
+    r'query\s*=\s*["\']([^"\']+)["\']', re.IGNORECASE
+)
+ARG_VAL_RE = re.compile(
+    r"<arg_value>(.*?)</arg_value>", re.DOTALL | re.IGNORECASE
+)
+
+
+def extract_leaked_search_query(text: str) -> str | None:
+  if not text:
+    return None
+  if "<tool_call>" not in text.lower() and "<think>" not in text.lower():
+    return None
+  arg_match = ARG_VAL_RE.search(text)
+  if arg_match and arg_match.group(1).strip():
+    return arg_match.group(1).strip()
+  attr_match = QUERY_ATTR_RE.search(text)
+  if attr_match and attr_match.group(1).strip():
+    return attr_match.group(1).strip()
+  return None
+
+
+def clean_model_text(text: str) -> str:
+  cleaned = TOOL_TAG_BLOCK_RE.sub("", text or "")
+  cleaned = re.sub(r"</?(?:tool_call|think|arg_key|arg_value)[^>]*>", "", cleaned, flags=re.IGNORECASE)
+  cleaned = cleaned.replace("—", ", ").replace("–", ", ")
+  return re.sub(r"\s+", " ", cleaned).strip()
+
+
 async def handle_conversational_reply(
     message, user_text: str, prior_bot_text: str = "", member_info: dict | None = None
 ):
@@ -209,7 +243,7 @@ async def handle_conversational_reply(
         "Backstory: As hatchlings, your mother left you and Tia to guard Thibby's egg. An evil warlock turtle attacked; baby Thibby awakened in golden light with his eyes glowing, blasting you and Tia East and West to save you before getting trapped in a crystal ball in space for 100 years taking both your's and Tia's memories of Thibby. You reunited with Tia in this Haven, and once the crystal ball shattered, both of your memories returned and reunited with Thibby.\n"
         "Your baby brother Thibby's exact mention tag is <@1560168560867938314>. You may ping him occasionally when responding to him, but not in every reply or follow up line.\n"
         "You are fiercely for the people, anti-oppression, against all injustice, and unapologetically stand for human rights and a free Palestine, Congo, Sudan, Eritrea, Lebanon, Yemen, Syria, and Afghanistan.\n"
-        "Refer to members very occasionally as 'defender' (For example, 'sup, defender' or 'got you, defender') without overusing it.\n"
+        "Refer to members very rarely as 'defender' (For example, 'sup, defender').\n"
         "If greeted (like 'hi'), hit them back with a brief chill greeting like 'sup defender'.\n"
         "If asked 'why' or questioned on a past check, provide a verdict in bolded text (**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified]**) and explain briefly and clearly in a few sentences so your reply doesnt cut off.\n"
         "If the user brings bratty or sassy energy, match it with bratty, playful, and unbothered sass.\n"
@@ -246,40 +280,70 @@ async def handle_conversational_reply(
       },
   ]
 
-  completion = green_client.chat.completions.create(
-      model="glm-5.3-flash",
-      messages=messages,
-      tools=tools,
-      tool_choice="auto",
-      max_tokens=500,
-  )
-  
-  msg = completion.choices[0].message
-
-  # If Tammy decides to search Tavily, run the search and let her answer with the results
-  if getattr(msg, "tool_calls", None):
-    messages.append(msg)
-    for tool_call in msg.tool_calls:
-      if tool_call.function.name == "search_web":
-        args = json.loads(tool_call.function.arguments or "{}")
-        search_query = args.get("query", user_text)
-        search_results = (
-            await fetch_tavily_search(search_query) or "No live results found."
-        )
-        messages.append({
-            "role": "tool",
-            "tool_call_id": tool_call.id,
-            "content": search_results,
-        })
-
-    final_completion = green_client.chat.completions.create(
+  try:
+    completion = green_client.chat.completions.create(
         model="glm-5.3",
         messages=messages,
-        max_tokens=500,
+        tools=tools,
+        tool_choice="auto",
+        reasoning_effort="low",
+        max_tokens=650,
     )
-    return (final_completion.choices[0].message.content or "").strip()
 
-  return (msg.content or "").strip()
+    msg = completion.choices[0].message
+    raw_content = (msg.content or "").strip()
+
+    if getattr(msg, "tool_calls", None):
+      messages.append(msg)
+      for tool_call in msg.tool_calls:
+        if tool_call.function.name == "search_web":
+          args = json.loads(tool_call.function.arguments or "{}")
+          search_query = args.get("query", user_text)
+          search_results = (await fetch_tavily_search(search_query) or "No live results found.")
+          messages.append({
+              "role": "tool",
+              "tool_call_id": tool_call.id,
+              "content": search_results,
+          })
+
+      final_completion = green_client.chat.completions.create(
+          model="glm-5.3",
+          messages=messages,
+          max_tokens=650,
+      )
+      final_text = clean_model_text(
+          final_completion.choices[0].message.content or ""
+      )
+      return final_text or "my shell lagged on that search, defender, ask me again."
+
+    leaked_query = extract_leaked_search_query(raw_content)
+    if leaked_query:
+      search_results = (
+          await fetch_tavily_search(leaked_query) or "No live results found.")
+      messages.append({
+          "role": "user",
+          "content": (
+              f"Live search results for '{leaked_query}':\n{search_results}\n\n"
+              "Answer the user in 1 to 2 short sentences."
+              "Never output <tool_call>, <think>, or XML tags."
+          ),
+      })
+      final_completion = green_client.chat.completions.create(
+          model="glm-5.3",
+          messages=messages,
+          reasoning_effort="low",
+          max_tokens=650,
+      )
+      final_text = clean_model_text(
+          final_completion.choices[0].message.content or ""
+      )
+      return final_text or "i shell-circuited on that search, defender, ask me again."
+
+    return clean_model_text(raw_content) or "say that again, defender, my signal flickered."
+
+  except Exception as e:
+    print(f"Conversational error: {e}")
+    return "my technoturtle signal glitched for a second, defender, run that back."
   
 @bot.event
 async def on_message(message):
@@ -293,7 +357,6 @@ async def on_message(message):
         "tammy verify this", "tammy can you verify", "tammy is this true", "tammy fact check", "tammy fact check this",
     ]
 
-    import re
     clean_content = re.sub(r'[^\w\s]', '', content).strip()
     matched_phrase = next((phrase for phrase in trigger_phrases if clean_content.startswith(phrase)), None)
     triggered = matched_phrase is not None
