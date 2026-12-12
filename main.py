@@ -275,7 +275,7 @@ async def handle_conversational_reply(
     final_completion = green_client.chat.completions.create(
         model="glm-5.3",
         messages=messages,
-        max_tokens=300,
+        max_tokens=500,
     )
     return (final_completion.choices[0].message.content or "").strip()
 
