@@ -341,30 +341,30 @@ async def handle_conversational_reply(
       final_completion = green_client.chat.completions.create(
           model="glm-5.3",
           messages=messages,
-          max_tokens=650,
+          max_tokens=963,
       )
       final_text = clean_model_text(
           final_completion.choices[0].message.content or ""
       )
       return final_text or "my shell lagged on that search, defender, ask me again."
 
-    leaked_query = extract_leaked_search_query(raw_content)
-    if leaked_query:
+    extracted_query = _extract_query_from_tool_text(raw_content)
+    if extracted_query:
       search_results = (
-          await fetch_tavily_search(leaked_query) or "No live results found.")
+          await fetch_tavily_search(extracted_query) or "No live results found.")
       messages.append({
           "role": "user",
           "content": (
               f"Live search results for '{leaked_query}':\n{search_results}\n\n"
-              "Answer the user in 1 to 2 short sentences."
-              "Never output <tool_call>, <think>, or XML tags."
+              "Using these results and our conversation context, answer the user in 1 to 2 short sentences."
+              "Do not call any tools or output any <tool_call>, <think>, or XML tags."
           ),
       })
       final_completion = green_client.chat.completions.create(
           model="glm-5.3",
           messages=messages,
           reasoning_effort="low",
-          max_tokens=650,
+          max_tokens=963,
       )
       final_text = clean_model_text(
           final_completion.choices[0].message.content or ""
