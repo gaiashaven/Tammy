@@ -126,7 +126,7 @@ async def fetch_tavily_search(query: str) -> str:
         "api_key": tavily_key,
         "query": query,
         "search_depth": "basic",
-        "topic": "news",
+        "topic": "general",
         "max_results": 5,
         "include_answer": False
     }
