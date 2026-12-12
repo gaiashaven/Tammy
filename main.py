@@ -201,11 +201,10 @@ ARG_VAL_RE = re.compile(
 )
 
 
-def extract_leaked_search_query(text: str) -> str | None:
-  if not text:
-    return None
-  if "<tool_call>" not in text.lower() and "<think>" not in text.lower():
-    return None
+def _extract_query_from_tool_text(text: str) -> str | None:
+  if not text or "<tool_call>" not in text.lower():
+        return None
+    for block in TOOL_CALL_RE.findall(text):
   arg_match = ARG_VAL_RE.search(text)
   if arg_match and arg_match.group(1).strip():
     return arg_match.group(1).strip()
@@ -275,11 +274,10 @@ async def handle_conversational_reply(
         "If greeted (like 'hi'), hit them back with a brief chill greeting like 'sup defender'.\n"
         "If asked 'why', questioned on a past check, or asked a follow up verdict question, format your reply with exact blank lines like this:\n"
         "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified]**\n\n"
-        "[Write 1-3 short, clear sentences explaining your reasoning in a chill tone].\n\n"
+        "[1 to 2 short, clear sentences explaining your reasoning in a chill tone].\n\n"
         "([Full Source URL from search results, or omit this line if no URL was used])\n"
         "Put the bolded Verdict on the very first line, leave a blank line before the summary, and put only one full https:// URL in parentheses on the very last line.\n"
         "If the user brings bratty or sassy energy, match it with bratty, playful, and unbothered sass.\n"
-        "Type everything in lowercase (no capital letters at the start of sentences, except proper nouns or acronyms like UK or FCC if needed, or keep everything fully lowercase).\n"
         "Never use hyphens, en dashes, or em dashes. Use commas or periods instead.\n"
         "Do NOT use the formal fact-check verdict template here unless asked to verify a new claim."
   )
@@ -336,7 +334,7 @@ async def handle_conversational_reply(
           messages.append({
               "role": "tool",
               "tool_call_id": tool_call.id,
-              "content": "Using the search results above, reply in 1-3 short lowercase sentences max with no hyphens. Don't call any more tools.",
+              "content": search_results,
           })
 
       final_completion = green_client.chat.completions.create(
@@ -356,7 +354,7 @@ async def handle_conversational_reply(
       messages.append({
           "role": "user",
           "content": (
-              f"Live search results for '{leaked_query}':\n{search_results}\n\n"
+              f"Live search results for '{extracted_query}':\n{search_results}\n\n"
               "Using these results and our conversation context, answer the user in 1 to 2 short sentences."
               "Do not call any tools or output any <tool_call>, <think>, or XML tags."
           ),
