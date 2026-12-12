@@ -205,12 +205,12 @@ def _extract_query_from_tool_text(text: str) -> str | None:
   if not text or "<tool_call>" not in text.lower():
         return None
   for block in TOOL_CALL_RE.findall(text):
-  arg_match = ARG_VAL_RE.search(text)
-  if arg_match and arg_match.group(1).strip():
-    return arg_match.group(1).strip()
-  attr_match = QUERY_ATTR_RE.search(text)
-  if attr_match and attr_match.group(1).strip():
-    return attr_match.group(1).strip()
+      arg_match = ARG_VAL_RE.search(text)
+      if arg_match and arg_match.group(1).strip():
+          return arg_match.group(1).strip()
+      attr_match = QUERY_ATTR_RE.search(text)
+      if attr_match and attr_match.group(1).strip():
+          return attr_match.group(1).strip()
   return None
 
 
