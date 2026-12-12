@@ -275,10 +275,11 @@ async def handle_conversational_reply(
         "If greeted (like 'hi'), hit them back with a brief chill greeting like 'sup defender'.\n"
         "If asked 'why', questioned on a past check, or asked a follow up verdict question, format your reply with exact blank lines like this:\n"
         "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified]**\n\n"
-        "[1 to 2 short, clear sentences explaining your reasoning in a chill tone].\n\n"
+        "[Write 1-3 short, clear sentences explaining your reasoning in a chill tone].\n\n"
         "([Full Source URL from search results, or omit this line if no URL was used])\n"
         "Put the bolded Verdict on the very first line, leave a blank line before the summary, and put only one full https:// URL in parentheses on the very last line.\n"
         "If the user brings bratty or sassy energy, match it with bratty, playful, and unbothered sass.\n"
+        "Type everything in lowercase (no capital letters at the start of sentences, except proper nouns or acronyms like UK or FCC if needed, or keep everything fully lowercase).\n"
         "Never use hyphens, en dashes, or em dashes. Use commas or periods instead.\n"
         "Do NOT use the formal fact-check verdict template here unless asked to verify a new claim."
   )
@@ -335,7 +336,7 @@ async def handle_conversational_reply(
           messages.append({
               "role": "tool",
               "tool_call_id": tool_call.id,
-              "content": search_results,
+              "content": "Using the search results above, reply in 1-3 short lowercase sentences max with no hyphens. Don't call any more tools.",
           })
 
       final_completion = green_client.chat.completions.create(
