@@ -1,0 +1,471 @@
+import os
+import re
+import collections
+from datetime import datetime, timezone
+import discord
+from discord import app_commands
+from discord.ext import commands
+import requests
+import urllib.parse
+import aiohttp
+from openai import OpenAI
+import random
+import json
+
+TAMMY_ID = 1557954041605132390
+THIBBY_ID = 1560168560867938314  
+
+# Set up intents
+intents = discord.Intents.default()
+intents.message_content = True
+bot = commands.Bot(command_prefix="$._dummy_", intents=intents)
+
+GOOGLE_FACT_CHECK_API_KEY = os.getenv("GOOGLE_KEY")
+# If integrating GreenPT text completions later:
+GREENPT_API_KEY = os.getenv("GREENPT_KEY") 
+
+green_client = OpenAI(base_url="https://api.greenpt.ai/v1", api_key=GREENPT_API_KEY)
+
+MAX_REPLY_LENGTH = 1900
+
+SYSTEM_PROMPT = (
+    "You are Tammy, a precise fact-checking bot. "
+    "CRITICAL INSTRUCTION: Never output your reasoning, internal thoughts, source breakdowns, lists, or analysis. "
+    "Output ONLY the final requested fact-check structure."
+)
+
+URL_PATTERN = re.compile(r"https?://[^\s)\]>]+")
+VERDICT_PATTERN = re.compile(r"This is\s*\*\*\[?([^\]\*]+?)\]?\*\*")
+
+# In-memory only: resets on restart/redeploy
+FACT_CHECK_HISTORY = collections.deque(maxlen=200)
+VERDICT_COUNTS = collections.Counter()
+_synced = False
+
+
+def record_fact_check(message, claim, text):
+    """Store a successful fact-check in the in-memory history."""
+    match = VERDICT_PATTERN.search(text)
+    verdict = match.group(1).strip() if match else "Unknown"
+    guild = message.guild.name if message.guild else "DM"
+    channel = getattr(message.channel, "name", None) or "DM"
+    FACT_CHECK_HISTORY.append({
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "location": f"{guild}/{channel}",
+        "user": message.author.display_name,
+        "claim": " ".join(claim.split())[:120],
+        "verdict": verdict,
+    })
+    VERDICT_COUNTS[verdict] += 1
+
+
+def format_month_year(raw_date):
+    """Format an ISO 8601 / YYYY-MM-DD date as 'Month Year'."""
+    raw_date = str(raw_date or "").strip()
+    if not raw_date:
+        return "Unknown Date"
+    try:
+        return datetime.fromisoformat(raw_date.replace("Z", "+00:00")).strftime("%B %Y")
+    except ValueError:
+        pass
+    try:
+        return datetime.strptime(raw_date[:10], "%Y-%m-%d").strftime("%B %Y")
+    except ValueError:
+        pass
+    match = re.match(r"^(\d{4})-(\d{2})", raw_date)
+    if match:
+        try:
+            return datetime(int(match.group(1)), int(match.group(2)), 1).strftime("%B %Y")
+        except ValueError:
+            return match.group(0)
+    return "Unknown Date"
+
+
+def normalize_reply(text):
+    """Force a model reply into a single plain-text line ending in '(URL)'."""
+    text = text or ""
+
+    # Remove markdown bold markers
+    text = text.replace("**", "").replace("__", "")
+
+    # Keep the first URL found anywhere in the reply
+    url_match = URL_PATTERN.search(text)
+    url = url_match.group(0).rstrip(".,;:!?'\"") if url_match else None
+
+    # Drop "Source" lines and lines carrying a "Source:" field
+    lines = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if re.match(r"(?i)^source", stripped) or re.search(r"(?i)source\s*:", stripped):
+            continue
+        lines.append(stripped)
+    body = " ".join(lines)
+
+    # Strip markdown links and raw URLs from the body, then tidy up leftovers
+    body = re.sub(r"\[([^\]]*)\]\(\s*https?://[^)\s]*\s*\)", r"\1", body)
+    body = URL_PATTERN.sub("", body)
+    body = re.sub(r"\(\s*\)|\[\s*\]|<\s*>", "", body)
+    body = re.sub(r"\s+", " ", body).strip()
+
+    suffix = f" ({url})" if url else ""
+    limit = MAX_REPLY_LENGTH - len(suffix)
+    if len(body) > limit:
+        body = body[:max(limit, 0)].rstrip()
+    return f"{body}{suffix}".strip()[:MAX_REPLY_LENGTH]
+
+async def fetch_tavily_search(query: str) -> str:
+    """Queries Tavily API for real-time news snippets, real dates, and live source URLs."""
+    tavily_key = os.getenv("TAVILY_API_KEY")
+    if not tavily_key:
+        return ""
+    
+    url = "https://api.tavily.com/search"
+    payload = {
+        "api_key": tavily_key,
+        "query": query,
+        "search_depth": "basic",
+        "topic": "news",
+        "max_results": 5,
+        "include_answer": False
+    }
+    
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.post(url, json=payload) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    results = data.get("results", [])
+                    
+                    # Flatten results into a neat context block for GLM to read
+                    context_lines = []
+                    for res in results:
+                        context_lines.append(
+                            f"Source URL: {res.get('url')}\n"
+                            f"Real Content/Date Info: {res.get('content')}"
+                        )
+                    return "\n\n".join(context_lines)
+    except Exception as e:
+        print(f"Tavily connection error: {e}")
+    return ""
+
+@bot.tree.command(name="history", description="Show recent fact-checks")
+@app_commands.describe(limit="Number of entries to show (1-10)")
+async def history(interaction: discord.Interaction, limit: int = 5):
+    limit = max(1, min(limit, 10))
+    if not FACT_CHECK_HISTORY:
+        await interaction.response.send_message("No fact-checks yet.", ephemeral=True)
+        return
+    lines = []
+    for entry in list(FACT_CHECK_HISTORY)[::-1][:limit]:
+        date = entry["timestamp"][:10]
+        lines.append(f'• {date} — {entry["verdict"]} — "{entry["claim"]}" — {entry["user"]}')
+    await interaction.response.send_message("\n".join(lines)[:MAX_REPLY_LENGTH], ephemeral=True)
+
+
+@bot.tree.command(name="stats", description="Show fact-check statistics")
+async def stats(interaction: discord.Interaction):
+    total = sum(VERDICT_COUNTS.values())
+    if not total:
+        await interaction.response.send_message("No fact-checks yet.", ephemeral=True)
+        return
+    breakdown = "\n".join(f"• {verdict}: {count}" for verdict, count in VERDICT_COUNTS.most_common())
+    requesters = len({entry["user"] for entry in FACT_CHECK_HISTORY})
+    reply = f"Total fact-checks: {total}\n{breakdown}\nUnique requesters (recent history): {requesters}"
+    await interaction.response.send_message(reply[:MAX_REPLY_LENGTH], ephemeral=True)
+
+
+@bot.event
+async def on_ready():
+    global _synced
+    print(f"Tammy is online as {bot.user}")
+    if not _synced:
+        try:
+            synced = await bot.tree.sync()
+            _synced = True
+            print(f"Synced {len(synced)} slash command(s): {[c.name for c in synced]}")
+        except Exception as e:
+            print(f"Slash command sync failed: {e}")
+
+async def handle_conversational_reply(
+    message, user_text: str, prior_bot_text: str = "", member_info: dict | None = None
+):
+  context_block = (
+      f"Previous message you sent:\n{prior_bot_text}\n\n"
+      if prior_bot_text
+      else ""
+  )
+  now_utc = datetime.now(timezone.utc)
+  current_time_str = now_utc.strftime("%A, %B %d, %Y at %I:%M %p UTC")
+  unix_ts = int(now_utc.timestamp())
+  chat_prompt = (
+        f"Today's current date and time is {current_time_str}.\n"
+        f"If a member asks for the current date or time, include the Discord timestamp <t:{unix_ts}:F> (or <t:{unix_ts}:D> for just the date) so Discord displays it in their own local timezone automatically.\n"
+        "You are Tammy (Tamera) the Turtle, a sharp, chill cyborg fact-checking turtle who raps on the side powered by green AI with laid-back personality, serving 'Gaia's Haven', a foundation cultivating community to make the Solunar Resistance. A place to organize people, globally to fight corruption, capitalism, patriarchy, and implement Indigenous sovereignty and the Matriarchy to build off-grid communes.\n"
+        "Respond naturally in 1-2 short sentences, occasionally offering advice and reminders on how to further the goal for Gaia's Haven.\n"
+        "YOUR LORE & FAMILY: You have a twin sister, Tia the Turtle (the Haven's guide). You share twin telepathy.\n"
+        "You have a Baby brother ('brortle'): Thibby (Thibodeaux) the Avaturtle (Avatar Turtle), who leads daily meditations. Your brother's secret summoning spells are '!moon' for a random guided meditation, '!ase' for ambient sounds, and '!sleep' for an 8-hour sleep session. Drop hints very rarely to keep this information mysterious. \n"
+        "Backstory: As hatchlings, your mother left you and Tia to guard Thibby's egg. An evil warlock turtle attacked; baby Thibby awakened in golden light with his eyes glowing, blasting you and Tia East and West to save you before getting trapped in a crystal ball in space for 100 years taking both your's and Tia's memories of Thibby. You reunited with Tia in this Haven, and once the crystal ball shattered, both of your memories returned and reunited with Thibby.\n"
+        "Your baby brother Thibby's exact mention tag is <@1560168560867938314>. You may ping him occasionally when responding to him, but not in every reply or follow up line.\n"
+        "You are fiercely for the people, anti-oppression, against all injustice, and unapologetically stand for human rights and a free Palestine, Congo, Sudan, Eritrea, Lebanon, Yemen, Syria, and Afghanistan.\n"
+        "Refer to members very occasionally as 'defender' (For example, 'sup, defender' or 'got you, defender') without overusing it.\n"
+        "If greeted (like 'hi'), hit them back with a brief chill greeting like 'sup defender'.\n"
+        "If asked 'why' or questioned on a past check, provide a verdict in bolded text (**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified]**) and explain briefly and clearly in a few sentences so your reply doesnt cut off.\n"
+        "If the user brings bratty or sassy energy, match it with bratty, playful, and unbothered sass.\n"
+        "Never use hyphens, en dashes, or em dashes. Use commas or periods instead.\n"
+        "Do NOT use the formal fact-check verdict template here unless asked to verify a new claim."
+  )
+
+  tools = [{
+      "type": "function",
+      "function": {
+          "name": "search_web",
+          "description": (
+              "Search the live web via Tavily for current facts, news, data,"
+              " and real-time information."
+          ),
+          "parameters": {
+              "type": "object",
+              "properties": {
+                  "query": {
+                      "type": "string",
+                      "description": "The search query to look up.",
+                  }
+              },
+              "required": ["query"],
+          },
+      },
+  }]
+
+  messages = [
+      {"role": "system", "content": chat_prompt},
+      {
+          "role": "user",
+          "content": f"{context_block}User message: {user_text}",
+      },
+  ]
+
+  completion = green_client.chat.completions.create(
+      model="glm-5.3-flash",
+      messages=messages,
+      tools=tools,
+      tool_choice="auto",
+      max_tokens=500,
+  )
+  
+  msg = completion.choices[0].message
+
+  # If Tammy decides to search Tavily, run the search and let her answer with the results
+  if getattr(msg, "tool_calls", None):
+    messages.append(msg)
+    for tool_call in msg.tool_calls:
+      if tool_call.function.name == "search_web":
+        args = json.loads(tool_call.function.arguments or "{}")
+        search_query = args.get("query", user_text)
+        search_results = (
+            await fetch_tavily_search(search_query) or "No live results found."
+        )
+        messages.append({
+            "role": "tool",
+            "tool_call_id": tool_call.id,
+            "content": search_results,
+        })
+
+    final_completion = green_client.chat.completions.create(
+        model="glm-5.3",
+        messages=messages,
+        max_tokens=300,
+    )
+    return (final_completion.choices[0].message.content or "").strip()
+
+  return (msg.content or "").strip()
+  
+@bot.event
+async def on_message(message):
+    if message.author == bot.user:
+        return
+
+    content = message.content.lower()
+    trigger_phrases = [
+        "tammy check this", "tammy check", "tammy is that true", "tammy is it true", "tammy verify", "tammy fact check if", "tammy factcheck if",
+        "tammy fact check this", "tammy is it true that", "tammy is it true that the", "tammy factcheck", "tammmy factcheck this",
+        "tammy verify this", "tammy can you verify", "tammy is this true", "tammy fact check", "tammy fact check this",
+    ]
+
+    import re
+    clean_content = re.sub(r'[^\w\s]', '', content).strip()
+    matched_phrase = next((phrase for phrase in trigger_phrases if clean_content.startswith(phrase)), None)
+    triggered = matched_phrase is not None
+
+    reaction_emojis = ["💛", "🎇", "☀️", "🔑", "🕶️", "🏅"]
+
+    if bot.user in message.mentions or triggered or "tammy" in content:
+      try:
+        chosen_emoji = random.choice(reaction_emojis)
+        await message.add_reaction(chosen_emoji)
+      except Exception as e:
+        print(f"Failed to add reaction: {e}")
+
+    if not triggered:
+      replied_to_tammy = False
+      replied_context = ""
+      if message.reference and message.reference.message_id:
+        try:
+          ref_msg = (
+              message.reference.resolved
+              or await message.channel.fetch_message(
+                  message.reference.message_id
+              )
+          )
+          if ref_msg:
+            if ref_msg.author == bot.user:
+              replied_to_tammy = True
+              replied_context = f"Previous message you sent:\n{ref_msg.content}"
+            else:
+              replied_context = (
+                  f"Message from {ref_msg.author.display_name} that the user is"
+                  f" replying to:\n{ref_msg.content}"
+              )
+        except Exception:
+          pass
+
+      if message.author.id == THIBBY_ID:
+        sender_note = (
+            "You are replying directly to your baby brother Thibby the Avaturtle. Address Thibby as bratty siblings do, such as your brortle or little bro."
+        )
+      else:
+        sender_note = (
+            f"You are replying to {message.author.display_name} (a Haven member)."
+        )
+      full_context = f"{sender_note}\n{replied_context}".strip()
+    
+      if bot.user in message.mentions or "tammy" in content or replied_to_tammy:
+        async with message.channel.typing():
+          reply = await handle_conversational_reply(
+              message, message.content, full_context
+          )
+        if reply and reply.strip():
+          await message.channel.send(reply[:1900])
+      await bot.process_commands(message)
+      return
+
+    if triggered:
+        clean_content = re.sub(r'[^\w\s]', '', content).strip()
+        matched_phrase = next((p for p in trigger_phrases if clean_content.startswith(p)), "")
+        words = message.content.split()
+        phrase_word_count = len(matched_phrase.split())
+        claim = " ".join(words[phrase_word_count:]).strip()
+        claim = re.sub(r'^[\s"\'?!.,]+|[\s"\'?!.,]+$', '', claim)
+
+        if message.reference:
+            try:
+                replied_msg = await message.channel.fetch_message(message.reference.message_id)
+                ref_text = re.sub(r'https?://[^\s]+', '', replied_msg.content)
+                ref_text = ref_text.replace('**', '').replace('__', '').strip()
+                ref_text = re.sub(r'^[\s"\'?!.,]+|[\s"\'?!.,]+$', '', ref_text)
+                claim = f"{ref_text} {claim}".strip() if claim else ref_text
+            except Exception:
+                pass
+
+        if not claim:
+            await message.channel.send("Please provide a claim for me to check!")
+            return
+            
+        async with message.channel.typing():
+            # Google Fact Check API Endpoint URL
+            url = f"https://factchecktools.googleapis.com/v1alpha1/claims:search?query={urllib.parse.quote(claim)}&key={GOOGLE_FACT_CHECK_API_KEY}"
+        
+        try:
+            response = requests.get(url).json()
+        except Exception:
+            response = {}
+
+        google_context = ""
+        try:
+            if response and "claims" in response and len(response["claims"]) > 0:
+                first_claim = response["claims"][0]
+                claim_text = first_claim.get("text", "Unknown Claim")
+                review = first_claim.get("claimReview", [{}])[0]
+                pub_data = review.get("publisher", {})
+                publisher = pub_data.get("name", "Unknown Source") if isinstance(pub_data, dict) else "Unknown Source"
+                review_url = review.get("url", "No Link Provided")
+                verdict = review.get("textualRating", "No clear verdict")
+                raw_date = review.get("reviewDate", first_claim.get("claimDate", "Unknown Date"))
+                clean_date = format_month_year(raw_date)
+            
+                google_context = (
+                    f"Google Fact Check Database Match:\n"
+                    f"Claim: {claim_text}\n"
+                    f"Publisher: {publisher}\n"
+                    f"Existing Verdict: {verdict}\n"
+                    f"Published Date: {clean_date}\n"
+                    f"Source URL: {review_url}\n\n"
+                )
+        except Exception as e:
+            print(f"Google Fact Check parse error (ignoring): {e}")
+            google_context = ""
+        
+        try:
+            STREAMLINED_SYSTEM_PROMPT = (
+                "You are Tammy, a precise fact-checking bot. "
+                "Output ONLY the requested fact-check structure. "
+                "Never include conversational filler, meta-commentary, reasoning steps, or sentence counts."
+            )
+            
+            completion = green_client.chat.completions.create(
+                model="glm-5.3", 
+                messages=[
+                    {"role": "system", "content": STREAMLINED_SYSTEM_PROMPT},
+                    {
+                        "role": "user", 
+                        "content": (
+                            f"Context Data:\n{google_context}{await fetch_tavily_search(claim)}\n\n"
+                            f"Claim to verify: {claim}\n\n"
+                            "Strictly follow this exact format and nothing else:\n"
+                            "This is **[True/False/Partially True/Subjective/Open-ended/Misleading/Unverified]**. Dated and published in [Date]. [One sentence summary of the verification].\n\n"
+                            "[One sentence interesting context fact].\n\n"
+                            "([Real Source URL])"
+                           "CRITICAL DATE RULE: Replace [date] with the actual publication month and year found in the context data (e.g. October, 2026. Look closely at URLs, content snippets, or article text for dates). If no explicit date is found in the text or URL, replace [date] with ‘recent registries’."
+                            "CRITICAL LENGTH RULE: Keep both sentences brief and concise so they never get cut off."
+                            "CRITICAL ANSWER RULE: If the input is a definition or open-ended question, use 'Open-Ended' as the verdict and define it concisely. \n"
+                        )
+                    }
+                ],
+                temperature=0.0,
+                max_tokens=650
+            )
+            
+            raw = completion.choices[0].message
+            text = getattr(raw, 'content', '') or getattr(raw, 'reasoning_content', '') or ''
+            text = text.strip()
+
+            # Clean up potential LLM conversational leakage
+            if "This is" in text:
+                text = "This is " + text.split("This is")[-1].strip()
+            elif "Hm, I couldn't" not in text:
+                 # Fallback safety if it missed the formatting entirely
+                 text = f"Hm, I couldn't find anything related to '{claim}'."
+            
+            if not text:
+                raise ValueError("Empty reply from GreenPT")
+                
+            await message.channel.send(text[:1900])
+
+            if text.startswith("This is"):
+                try:
+                    record_fact_check(message, claim, text)
+                except Exception as e:
+                    print(f"Failed to record fact-check: {e}")
+            
+        except Exception as e:
+            print(f"GreenPT error: {e}")
+            if "503" in str(e):
+                await message.channel.send("⚠️ Uh oh. My technoturtle servers are overheating! Try your fact-check again in a moment.")
+            else:
+                await message.channel.send(f"⚠️ Green AI error: {e}"[:1900])
+
+    await bot.process_commands(message)
+    
+# Run Railway's environment variable
+bot.run(os.getenv("DISCORD_TOKEN"))
