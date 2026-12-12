@@ -215,12 +215,40 @@ def extract_leaked_search_query(text: str) -> str | None:
   return None
 
 
-def clean_model_text(text: str) -> str:
-  cleaned = TOOL_TAG_BLOCK_RE.sub("", text or "")
-  cleaned = re.sub(r"</?(?:tool_call|think|arg_key|arg_value)[^>]*>", "", cleaned, flags=re.IGNORECASE)
-  cleaned = cleaned.replace("—", ", ").replace("–", ", ")
-  return re.sub(r"\s+", " ", cleaned).strip()
+def _format_conversational_verdict(text: str) -> str:
+    if "Verdict:" not in text:
+        return text
 
+    # Extract first full URL if present
+    url_match = URL_PATTERN.search(text)
+    url = url_match.group(0).rstrip(".,;:!?'\"") if url_match else None
+
+    # Pull out the verdict label (e.g., "Partially True", "Unverified")
+    verdict_match = re.search(r"\*{0,2}Verdict:\s*([^\n\.\*]+)\*{0,2}\.?", text)
+    if not verdict_match:
+        return text
+
+    verdict_label = verdict_match.group(1).strip()
+
+    # Remove the verdict header and any inline URLs/domain lists from the body
+    body = text[:verdict_match.start()] + " " + text[verdict_match.end():]
+    body = URL_PATTERN.sub("", body)
+    body = re.sub(r"\(\s*(?:[a-z0-9-]+\.[a-z]{2,}(?:,\s*)?)+\s*\)", "", body, flags=re.IGNORECASE)
+    body = re.sub(r"\(\s*\)", "", body)
+    body = re.sub(r"\s+", " ", body).strip()
+
+    parts = [f"**Verdict: {verdict_label}**", body]
+    if url:
+        parts.append(f"({url})")
+    return "\n\n".join(p for p in parts if p)
+
+
+def clean_model_text(text: str) -> str:
+    cleaned = TOOL_TAG_BLOCK_RE.sub("", text or "")
+    cleaned = re.sub(r"</?(?:tool_call|think|arg_key|arg_value)[^>]*>", "", cleaned, flags=re.IGNORECASE)
+    cleaned = cleaned.replace("—", ", ").replace("–", ", ")
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    return _format_conversational_verdict(cleaned)
 
 async def handle_conversational_reply(
     message, user_text: str, prior_bot_text: str = "", member_info: dict | None = None
