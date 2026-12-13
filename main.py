@@ -384,7 +384,7 @@ VERDICT_COLORS = {
     "misleading": discord.Color.gold(),
     "unverified": discord.Color.gold(),
     "subjective": discord.Color.gold(),
-    "open-ended": discord.Color.gold(),
+    "open-ended": discord.Color.light_blue(),
 }
 
 def build_fact_check_embed(claim: str, raw_text: str) -> discord.Embed:
@@ -417,6 +417,30 @@ def build_fact_check_embed(claim: str, raw_text: str) -> discord.Embed:
     embed.set_footer(text="Gaia's Haven • Green AI Verification")
     return embed
 
+def build_conversational_verdict_embed(reply_text: str) -> discord.Embed:
+    verdict_match = re.search(r"\*{0,2}Verdict:\s*([^\n\*]+)\*{0,2}", reply_text, re.IGNORECASE)
+    verdict = verdict_match.group(1).strip().title() if verdict_match else "Verdict"
+    color = VERDICT_COLORS.get(verdict.lower(), discord.Color.from_rgb(255, 215, 0))
+
+    url_match = URL_PATTERN.search(reply_text)
+    source_url = url_match.group(0).rstrip(".,;:!?'\"") if url_match else None
+
+    # Strip the header and trailing "(URL)" so the embed description stays clean
+    body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*]+\*{0,2}\s*", "", reply_text, flags=re.IGNORECASE).strip()
+    body = URL_PATTERN.sub("", body)
+    body = re.sub(r"\(\s*\)\s*$", "", body).strip()
+
+    embed = discord.Embed(
+        title=f"Verdict: {verdict}",
+        description=body[:4000],
+        color=color,
+        timestamp=datetime.now(timezone.utc),
+    )
+    embed.set_author(name="Tammy the Turtle • Gaia's Haven 🪷 Follow-Up")
+    if source_url:
+        embed.add_field(name="Source", value=f"[View Source]({source_url})", inline=False)
+    embed.set_footer(text="Gaia's Haven • Green AI Verification")
+    return embed
 
 @bot.event
 async def on_message(message):
@@ -482,9 +506,11 @@ async def on_message(message):
               message, message.content, full_context
           )
         if reply and reply.strip():
-          await message.channel.send(reply[:1900])
-      await bot.process_commands(message)
-      return
+          if reply.lower().startswith("**verdict:") or reply.lower().startswith("verdict:"):
+            embed = build_conversational_verdict_embed(reply)
+            await message.channel.send(embed=embed)
+          else:
+            await message.channel.send(reply[:1900])
 
     if triggered:
         clean_content = re.sub(r'[^\w\s]', '', content).strip()
