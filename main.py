@@ -137,14 +137,7 @@ async def stats(interaction: discord.Interaction):
 
 @bot.event
 async def on_ready():
-    global _synced
-    print(f"Tammy is online as {bot.user}")
-    if not _synced:
-        try:
-            _synced = True
-            print(f"Synced {len(synced)} slash command(s): {[c.name for c in synced]}")
-        except Exception as e:
-            print(f"Slash command sync failed: {e}")
+    print(f"Tammy the Turtle is awake!")
 
 
 TOOL_TAG_BLOCK_RE = re.compile(
