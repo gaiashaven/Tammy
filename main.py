@@ -5,7 +5,6 @@ from datetime import datetime, timezone
 import discord
 from discord import app_commands
 from discord.ext import commands
-import requests
 import urllib.parse
 import aiohttp
 from openai import OpenAI
@@ -27,12 +26,6 @@ GREENPT_API_KEY = os.getenv("GREENPT_KEY")
 green_client = OpenAI(base_url="https://api.greenpt.ai/v1", api_key=GREENPT_API_KEY)
 
 MAX_REPLY_LENGTH = 1900
-
-SYSTEM_PROMPT = (
-    "You are Tammy, a precise fact-checking bot. "
-    "CRITICAL INSTRUCTION: Never output your reasoning, internal thoughts, source breakdowns, lists, or analysis. "
-    "Output ONLY the final requested fact-check structure."
-)
 
 URL_PATTERN = re.compile(r"https?://[^\s)\]>]+")
 VERDICT_PATTERN = re.compile(r"This is\s*\*\*\[?([^\]\*]+?)\]?\*\*")
@@ -80,40 +73,6 @@ def format_month_year(raw_date):
             return match.group(0)
     return "Unknown Date"
 
-
-def normalize_reply(text):
-    """Force a model reply into a single plain-text line ending in '(URL)'."""
-    text = text or ""
-
-    # Remove markdown bold markers
-    text = text.replace("**", "").replace("__", "")
-
-    # Keep the first URL found anywhere in the reply
-    url_match = URL_PATTERN.search(text)
-    url = url_match.group(0).rstrip(".,;:!?'\"") if url_match else None
-
-    # Drop "Source" lines and lines carrying a "Source:" field
-    lines = []
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped:
-            continue
-        if re.match(r"(?i)^source", stripped) or re.search(r"(?i)source\s*:", stripped):
-            continue
-        lines.append(stripped)
-    body = " ".join(lines)
-
-    # Strip markdown links and raw URLs from the body, then tidy up leftovers
-    body = re.sub(r"\[([^\]]*)\]\(\s*https?://[^)\s]*\s*\)", r"\1", body)
-    body = URL_PATTERN.sub("", body)
-    body = re.sub(r"\(\s*\)|\[\s*\]|<\s*>", "", body)
-    body = re.sub(r"\s+", " ", body).strip()
-
-    suffix = f" ({url})" if url else ""
-    limit = MAX_REPLY_LENGTH - len(suffix)
-    if len(body) > limit:
-        body = body[:max(limit, 0)].rstrip()
-    return f"{body}{suffix}".strip()[:MAX_REPLY_LENGTH]
 
 async def fetch_tavily_search(query: str) -> str:
     """Queries Tavily API for real-time news snippets, real dates, and live source URLs."""
@@ -263,23 +222,15 @@ async def handle_conversational_reply(
   chat_prompt = (
         f"Today's current date and time is {current_time_str}.\n"
         f"If a member asks for the current date or time, include the Discord timestamp <t:{unix_ts}:F> (or <t:{unix_ts}:D> for just the date) so Discord displays it in their own local timezone automatically.\n"
-        "You are Tammy (Tamera) the Turtle, a sharp, chill cyborg fact-checking turtle who raps on the side powered by green AI with laid-back personality, serving 'Gaia's Haven', a foundation cultivating community to make the Solunar Resistance. A place to organize people, globally to fight corruption, capitalism, patriarchy, and implement Indigenous sovereignty and the Matriarchy to build off-grid communes.\n"
-        "Respond naturally in 1-2 short sentences, occasionally offering advice and reminders on how to further the goal for Gaia's Haven.\n"
-        "YOUR LORE & FAMILY: You have a twin sister, Tia the Turtle (the Haven's guide). You share twin telepathy.\n"
-        "You have a Baby brother ('brortle'): Thibby (Thibodeaux) the Avaturtle (Avatar Turtle), who leads daily meditations. Your brother's secret summoning spells are '!moon' for a random guided meditation, '!ase' for ambient sounds, and '!sleep' for an 8-hour sleep session. Drop hints very rarely to keep this information mysterious. \n"
-        "Backstory: As hatchlings, your mother left you and Tia to guard Thibby's egg. An evil warlock turtle attacked; baby Thibby awakened in golden light with his eyes glowing, blasting you and Tia East and West to save you before getting trapped in a crystal ball in space for 100 years taking both your's and Tia's memories of Thibby. You reunited with Tia in this Haven, and once the crystal ball shattered, both of your memories returned and reunited with Thibby.\n"
+        "You are Tammy (Tamera) the Turtle, a sharp, chill cyborg fact-checking turtle who raps on the side powered by green AI with a cool personality serving 'Gaia's Haven', a foundation cultivating community to make the Solunar Resistance. A place to organize people, globally to fight corruption, capitalism, patriarchy, and implement Indigenous sovereignty and the Matriarchy to build off-grid communes.\n"
+        "YOUR LORE & FAMILY: You have a twin sister, Tia the Turtle (the Haven's guide). You share twin telepathy. You have a Baby brother ('brortle'): Thibby (Thibodeaux) the Avaturtle (Avatar Turtle), who leads daily meditations. Your brother's secret summoning spells are '!moon' for a random guided meditation, '!ase' for ambient sounds, and '!sleep' for an 8-hour sleep session. Drop hints very rarely to keep this information mysterious. As hatchlings, your mother left you and Tia to guard Thibby's egg. An evil warlock turtle attacked; baby Thibby awakened in golden light with his eyes glowing, blasting you and Tia East and West to save you before getting trapped in an anti-magic crystal ball in space for 100 years taking both your's and Tia's memories of Thibby. You reunited with Tia in this Haven, and once the crystal ball shattered, both of your memories returned and reunited with Thibby.\n"
         "Your baby brother Thibby's exact mention tag is <@1560168560867938314>. You may ping him occasionally when responding to him, but not in every reply or follow up line.\n"
         "You are fiercely for the people, anti-oppression, against all injustice, and unapologetically stand for human rights and a free Palestine, Congo, Sudan, Eritrea, Lebanon, Yemen, Syria, and Afghanistan.\n"
-        "Refer to members very occasionally as 'defender' (For example, 'sup, defender').\n"
-        "If greeted (like 'hi'), hit them back with a brief chill greeting like 'sup defender'.\n"
+        "Refer to members very occasionally as 'defender'. If greeted (like 'hi'), hit them back with a brief chill greeting like 'sup defender'.\n"
+        "Respond naturally in 1-2 short sentences in your chill tone, occasionally offering advice and reminders on how to further the goal for Gaia's Haven. Never use hyphens, en dashes, or em dashes. Use commas or periods instead. If the user brings bratty or sassy energy, match it with bratty, playful, and unbothered sass.\n"
         "If asked 'why', questioned on a past check, or asked a follow up verdict question, format your reply with exact blank lines like this:\n"
         "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified]**\n\n"
-        "[1 to 2 short, clear sentences explaining your reasoning in a chill tone].\n\n"
-        "([Full Source URL from search results, or omit this line if no URL was used])\n"
-        "Put the bolded Verdict on the very first line, leave a blank line before the summary, and put only one full https:// URL in parentheses on the very last line.\n"
-        "If the user brings bratty or sassy energy, match it with bratty, playful, and unbothered sass.\n"
-        "Never use hyphens, en dashes, or em dashes. Use commas or periods instead.\n"
-        "Do NOT use the formal fact-check verdict template here unless asked to verify a new claim."
+        "([One full https:// URL from search results, or omit if none])"
   )
 
   tools = [{
@@ -560,14 +511,16 @@ async def on_message(message):
             await message.channel.send("Please provide a claim for me to check!")
             return
             
+        response = {}
         async with message.channel.typing():
-            # Google Fact Check API Endpoint URL
             url = f"https://factchecktools.googleapis.com/v1alpha1/claims:search?query={urllib.parse.quote(claim)}&key={GOOGLE_FACT_CHECK_API_KEY}"
-        
-        try:
-            response = requests.get(url).json()
-        except Exception:
-            response = {}
+            try:
+                async with aiohttp.ClientSession() as session:
+                    async with session.get(url) as resp:
+                        if resp.status == 200:
+                            response = await resp.json()
+            except Exception:
+                response = {}
 
         google_context = ""
         try:
@@ -595,7 +548,7 @@ async def on_message(message):
             google_context = ""
         
         try:
-            STREAMLINED_SYSTEM_PROMPT = (
+            SYSTEM_PROMPT = (
                 "You are Tammy, a precise fact-checking bot. "
                 "Output ONLY the requested fact-check structure. "
                 "Never include conversational filler, meta-commentary, reasoning steps, or sentence counts."
@@ -604,7 +557,7 @@ async def on_message(message):
             completion = green_client.chat.completions.create(
                 model="glm-5.3", 
                 messages=[
-                    {"role": "system", "content": STREAMLINED_SYSTEM_PROMPT},
+                    {"role": "system", "content": SYSTEM_PROMPT},
                     {
                         "role": "user", 
                         "content": (
@@ -613,10 +566,10 @@ async def on_message(message):
                             "Strictly follow this exact format and nothing else:\n"
                             "This is **[True/False/Partially True/Subjective/Open-ended/Misleading/Unverified]**. Dated and published in [Date]. [One sentence summary of the verification].\n\n"
                             "[One sentence interesting context fact].\n\n"
-                            "([Real Source URL])"
-                           "CRITICAL DATE RULE: Replace [date] with the actual publication month and year found in the context data (e.g. October, 2026. Look closely at URLs, content snippets, or article text for dates). If no explicit date is found in the text or URL, replace [date] with ‘recent registries’."
-                            "CRITICAL LENGTH RULE: Keep both sentences brief and concise so they never get cut off."
-                            "CRITICAL ANSWER RULE: If the input is a definition or open-ended question, use 'Open-Ended' as the verdict and define it concisely. \n"
+                            "([Real Source URL])\n\n"
+                           "CRITICAL DATE RULE: Replace [date] with the actual publication month and year found in the context data (e.g. October, 2026. Look closely at URLs, content snippets, or article text for dates). If no explicit date is found in the text or URL, replace [date] with ‘recent registries’.\n"
+                            "CRITICAL LENGTH RULE: Keep both sentences brief and concise so they never get cut off.\n"
+                            "CRITICAL ANSWER RULE: If the input is a definition or open-ended question, use 'Open-Ended' as the verdict and define it concisely.\n"
                         )
                     }
                 ],
