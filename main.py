@@ -382,8 +382,6 @@ def format_source_label(url: str) -> str:
     try:
         host = urllib.parse.urlparse(url).netloc.lower()
         host = re.sub(r"^www\.", "", host)
-        # Drop the domain ending (.com, .org, .co.uk, .gov, etc.) and capitalize
-        name = re.sub(r"\.(?:co\.uk|org\.uk|gov\.uk|[a-z]{2,})$", "", host)
         return name.replace("-", " ").title() if name else "Source"
     except Exception:
         return "Source"
