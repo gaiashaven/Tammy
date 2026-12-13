@@ -421,6 +421,7 @@ def build_fact_check_embed(claim: str, raw_text: str) -> discord.Embed:
     )
 
     if source_url:
+        source_label = format_source_label(source_url)
         embed.add_field(name="Source", value=f"[{source_label}]({source_url})", inline=True)
 
     embed.set_footer(text="Gaia's Haven 🪷 • Tammy's Green AI Verification")
@@ -448,6 +449,7 @@ def build_conversational_verdict_embed(reply_text: str) -> discord.Embed:
     )
     embed.set_author(name="Follow-Up Thread")
     if source_url:
+        source_label = format_source_label(source_url)
         embed.add_field(name="Source", value=f"[{source_label}]({source_url})", inline=True)
     embed.set_footer(text="Gaia's Haven 🪷 • Tammy's Green AI Verification")
     return embed
