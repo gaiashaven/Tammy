@@ -412,19 +412,20 @@ def build_fact_check_embed(claim: str, raw_text: str) -> discord.Embed:
     body = URL_PATTERN.sub("", body)
     body = re.sub(r"\(\s*\)\s*$", "", body).strip()
 
-    full_description = f"# Verdict: {verdict}\n\n{body}"[:4000]
+    source_line = ""
+    if source_url:
+        source_label = format_source_label(source_url)
+        source_line = f"\n\n**Source:** [{source_label}]({source_url})"
+    
+    full_description = f"## Verdict: {verdict}\n\n{body}\n\n{source_line}"[:4000]
 
     embed = discord.Embed(
         description=full_description,
         color=color,
         timestamp=datetime.now(timezone.utc),
     )
-
-    if source_url:
-        source_label = format_source_label(source_url)
-        embed.add_field(name="Source", value=f"[{source_label}]({source_url})", inline=True)
-
-    embed.set_footer(text="Gaia's Haven 🪷 • Tammy's Green AI Verification")
+    embed.set_author(name="Tammy's Fact-Check")
+    embed.set_footer(text="Gaia's Haven 🪷 • Green AI Verification")
     return embed
 
 def build_conversational_verdict_embed(reply_text: str) -> discord.Embed:
@@ -440,7 +441,12 @@ def build_conversational_verdict_embed(reply_text: str) -> discord.Embed:
     body = URL_PATTERN.sub("", body)
     body = re.sub(r"\(\s*\)\s*$", "", body).strip()
 
-    full_description = f"# Verdict: {verdict}\n\n{body}"[:4000]
+    source_line = ""
+    if source_url:
+        source_label = format_source_label(source_url)
+        source_line = f"\n\n**Source:** [{source_label}]({source_url})"
+    
+    full_description = f"## Verdict: {verdict}\n\n{body}\n\n{source_line}"[:4000]
 
     embed = discord.Embed(
         description=full_description,
@@ -448,10 +454,7 @@ def build_conversational_verdict_embed(reply_text: str) -> discord.Embed:
         timestamp=datetime.now(timezone.utc),
     )
     embed.set_author(name="Follow-Up Thread")
-    if source_url:
-        source_label = format_source_label(source_url)
-        embed.add_field(name="Source", value=f"[{source_label}]({source_url})", inline=True)
-    embed.set_footer(text="Gaia's Haven 🪷 • Tammy's Green AI Verification")
+    embed.set_footer(text="Gaia's Haven 🪷 • Green AI Verification")
     return embed
 
 @bot.event
