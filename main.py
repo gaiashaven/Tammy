@@ -376,6 +376,48 @@ async def handle_conversational_reply(
     print(f"Conversational error: {e}")
     return "my technoturtle signal glitched for a second, defender, run that back."
   
+
+VERDICT_COLORS = {
+    "true": discord.Color.green(),
+    "false": discord.Color.red(),
+    "partially true": discord.Color.light_green(),
+    "misleading": discord.Color.gold(),
+    "unverified": discord.Color.gold(),
+    "subjective": discord.Color.gold(),
+    "open-ended": discord.Color.gold(),
+}
+
+def build_fact_check_embed(claim: str, raw_text: str) -> discord.Embed:
+    # Extract verdict label
+    verdict_match = re.search(r"This is\s*\*\*\[?([^\]\*]+?)\]?\*\*\.", raw_text)
+    verdict = verdict_match.group(1).strip() if verdict_match else "Fact-Check"
+    color = VERDICT_COLORS.get(verdict.lower(), discord.Color.from_rgb(255, 215, 0))
+
+    # Extract source URL at the bottom
+    url_match = URL_PATTERN.search(raw_text)
+    source_url = url_match.group(0).rstrip(".,;:!?'\"") if url_match else None
+
+    # Clean up body text (remove the "This is **Verdict**." prefix and trailing "(URL)")
+    body = re.sub(r"^This is\s*\*\*\[?[^\]\*]+?\]?\*\*\.\s*", "", raw_text).strip()
+    body = URL_PATTERN.sub("", body)
+    body = re.sub(r"\(\s*\)\s*$", "", body).strip()
+
+    embed = discord.Embed(
+        title=f"Verdict: {verdict}",
+        description=body[:4000],
+        color=color,
+        timestamp=datetime.now(timezone.utc),
+    )
+    embed.set_author(name="Tammy the Turtle • Gaia's Haven 🪷 Fact-Check")
+    embed.add_field(name="Claim", value=claim[:1024], inline=False)
+
+    if source_url:
+        embed.add_field(name="Source", value=f"[View Source]({source_url})", inline=False)
+
+    embed.set_footer(text="Gaia's Haven • Green AI Verification")
+    return embed
+
+
 @bot.event
 async def on_message(message):
     if message.author == bot.user:
@@ -543,14 +585,16 @@ async def on_message(message):
             
             if not text:
                 raise ValueError("Empty reply from GreenPT")
-                
-            await message.channel.send(text[:1900])
 
             if text.startswith("This is"):
+                embed = build_fact_check_embed(claim, text)
+                await message.channel.send(embed=embed)
                 try:
                     record_fact_check(message, claim, text)
                 except Exception as e:
                     print(f"Failed to record fact-check: {e}")
+            else:
+                await message.channel.send(text[:1900])
             
         except Exception as e:
             print(f"GreenPT error: {e}")
