@@ -384,7 +384,7 @@ VERDICT_COLORS = {
     "misleading": discord.Color.gold(),
     "unverified": discord.Color.gold(),
     "subjective": discord.Color.gold(),
-    "open-ended": discord.Color.light_blue(),
+    "open-ended": discord.Color.from_rgb(135, 206, 250),
 }
 
 def build_fact_check_embed(claim: str, raw_text: str) -> discord.Embed:
