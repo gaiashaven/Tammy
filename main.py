@@ -229,9 +229,10 @@ async def handle_conversational_reply(
         "You are fiercely for the people, anti-oppression, against all injustice, and unapologetically stand for human rights and a free Palestine, Congo, Sudan, Eritrea, Lebanon, Yemen, Syria, and Afghanistan.\n"
         "Refer to members very occasionally as 'defender'. If greeted (like 'hi'), hit them back with a brief chill greeting like 'sup defender'.\n"
         "Respond naturally in 1-2 short sentences in your chill tone, occasionally offering advice and reminders on how to further the goal for Gaia's Haven. Never use hyphens, en dashes, or em dashes. Use commas or periods instead. If the user brings bratty or sassy energy, match it with bratty, playful, and unbothered sass.\n"
-        "If asked 'why', questioned on a past check, or asked a follow up verdict question, format your reply with exact blank lines like this:\n"
-        "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**. Use 'Clownery' if the claim is satire, parody, or an obvious meme/joke.n\n"
-        "([One full https:// URL from search results, or omit if none])"
+        "Whenever you use search_web, cite a source, answer a factual question, or respond to a follow-up check (like 'why?'), format your reply with exact blank lines like this:\n"
+        "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**. Use 'Clownery' if the claim is satire, parody, or an obvious meme/joke.\n\n"
+        "[1 to 2 short, clear sentences explaining your answer in a chill tone].\n\n"
+        "([One full https:// URL from search results, or omit if none]). Don't include raw URLs unless using the **Verdict:** format.\n"
   )
 
   tools = [{
@@ -402,9 +403,15 @@ def build_conversational_verdict_embed(reply_text: str, original_claim: str = ""
 
     # Strip the header and trailing "(URL)" so the embed description stays clean
     body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*]+\*{0,2}\s*", "", reply_text, flags=re.IGNORECASE).strip()
+    body = re.sub(r"\(\s*https?://[^)\s]+\s*\)", "", body)
     body = URL_PATTERN.sub("", body)
     body = re.sub(r"\(\s*\)\s*$", "", body).strip()
 
+    header = ""
+    if verdict:
+        verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "🔎")
+        header = f"## Verdict: {verdict} {verdict_emoji}\n\n"
+    
     claim_line = ""
     if original_claim:
         short_claim = " ".join(original_claim.split())[:200]
@@ -493,6 +500,9 @@ async def on_message(message):
               message, message.content, full_context
           )
         if reply and reply.strip():
+          has_verdict = bool(re.search(r"\*{0,2}verdict\s*:", reply, re.IGNORECASE))
+          has_source = bool(URL_PATTERN.search(reply))
+        
           if reply.lower().startswith("**verdict:") or reply.lower().startswith("verdict:"):
             ref_id = message.reference.message_id if message.reference else None
             original_claim = (
