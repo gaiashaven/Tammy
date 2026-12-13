@@ -473,6 +473,18 @@ async def on_message(message):
               )
           )
           if ref_msg:
+            embed_texts = []
+            for emb in ref_msg.embeds:
+              parts = [p for p in [emb.title, emb.description] if p]
+              for fld in emb.fields:
+                parts.append(f"{fld.name}: {fld.value}")
+              if parts:
+                embed_texts.append("\n".join(parts))
+
+            combined_ref = "\n".join(
+                [p for p in [ref_msg.content, *embed_texts] if p]
+            ).strip()
+            
             if ref_msg.author == bot.user:
               replied_to_tammy = True
               replied_context = f"Previous message you sent:\n{ref_msg.content}"
