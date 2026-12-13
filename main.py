@@ -527,7 +527,7 @@ async def on_message(message):
             try:
                 replied_msg = (message.reference.resolved) or await message.channel.fetch_message(message.reference.message_id)
                 
-                if replied_msg =
+                if replied_msg:
                      emb_parts=[]
                      for emb in replied_msg.embeds:
                         for piece in [emb.title, emb.description]:
