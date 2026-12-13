@@ -202,16 +202,16 @@ ARG_VAL_RE = re.compile(
 
 
 def _extract_query_from_tool_text(text: str) -> str | None:
-  if not text or "<tool_call>" not in text.lower():
+    if not text or "<tool_call>" not in text.lower():
         return None
-  for block in TOOL_CALL_RE.findall(text):
-      arg_match = ARG_VAL_RE.search(text)
-      if arg_match and arg_match.group(1).strip():
-          return arg_match.group(1).strip()
-      attr_match = QUERY_ATTR_RE.search(text)
-      if attr_match and attr_match.group(1).strip():
-          return attr_match.group(1).strip()
-  return None
+    for block in TOOL_TAG_BLOCK_RE.findall(text):
+        arg_match = ARG_VAL_RE.search(block)
+        if arg_match and arg_match.group(1).strip():
+            return arg_match.group(1).strip()
+        attr_match = QUERY_ATTR_RE.search(block)
+        if attr_match and attr_match.group(1).strip():
+            return attr_match.group(1).strip()
+    return None
 
 
 def _format_conversational_verdict(text: str) -> str:
@@ -340,6 +340,7 @@ async def handle_conversational_reply(
       final_completion = green_client.chat.completions.create(
           model="glm-5.3",
           messages=messages,
+          reasoning_effort="low",
           max_tokens=963,
       )
       final_text = clean_model_text(
@@ -388,13 +389,23 @@ def format_source_label(url: str) -> str:
         return "Source"
 
 VERDICT_COLORS = {
-    "true 🔋": discord.Color.green(),
-    "false 🪫": discord.Color.red(),
-    "partially true 🌱": discord.Color.brand_green(),
-    "misleading ⚠️": discord.Color.gold(),
-    "unverified 🔘": discord.Color.light_grey(),
-    "subjective 🔑": discord.Color.gold(),
-    "open-ended 🌐": discord.Color.from_rgb(135, 206, 250),
+    "true": discord.Color.green(),
+    "false": discord.Color.red(),
+    "partially true": discord.Color.brand_green(),
+    "misleading": discord.Color.orange(),
+    "unverified": discord.Color.light_grey(),
+    "subjective": discord.Color.gold(),
+    "open-ended": discord.Color.from_rgb(135, 206, 250),
+}
+
+VERDICT_EMOJIS = {
+    "true": "<a:ztrue:1581548207010222141>",
+    "false": "<a:zfalse:1581548223959666779>",
+    "partially true": "🌱",
+    "misleading": "☢️",
+    "unverified": "🔘",
+    "subjective": "🔑",
+    "open-ended": "🌐",
 }
 
 def build_fact_check_embed(claim: str, raw_text: str) -> discord.Embed:
@@ -417,7 +428,8 @@ def build_fact_check_embed(claim: str, raw_text: str) -> discord.Embed:
         source_label = format_source_label(source_url)
         source_line = f"\n\n**Source:** [{source_label}]({source_url})"
     
-    full_description = f"## Verdict: {verdict}\n\n{body}{source_line}"[:4000]
+    verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "🔎")
+    full_description = f"## Verdict: {verdict} {verdict_emoji}\n\n{body}{source_line}"[:4000]
 
     embed = discord.Embed(
         description=full_description,
@@ -445,8 +457,9 @@ def build_conversational_verdict_embed(reply_text: str) -> discord.Embed:
     if source_url:
         source_label = format_source_label(source_url)
         source_line = f"\n\n**Source:** [{source_label}]({source_url})"
-    
-    full_description = f"## Verdict: {verdict}\n\n{body}{source_line}"[:4000]
+
+    verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "🔎")
+    full_description = f"## Verdict: {verdict} {verdict_emoji}\n\n{body}{source_line}"[:4000]
 
     embed = discord.Embed(
         description=full_description,
@@ -466,7 +479,7 @@ async def on_message(message):
     trigger_phrases = [
         "tammy check this", "tammy check", "tammy is that true", "tammy is it true", "tammy verify", "tammy fact check if", "tammy factcheck if",
         "tammy fact check this", "tammy is it true that", "tammy is it true that the", "tammy factcheck", "tammmy factcheck this",
-        "tammy verify this", "tammy can you verify", "tammy is this true", "tammy fact check", "tammy fact check this",
+        "tammy verify this", "tammy can you verify", "tammy is this true", "tammy fact check",
     ]
 
     clean_content = re.sub(r'[^\w\s]', '', content).strip()
@@ -530,8 +543,6 @@ async def on_message(message):
             await message.channel.send(reply[:1900])
 
     if triggered:
-        clean_content = re.sub(r'[^\w\s]', '', content).strip()
-        matched_phrase = next((p for p in trigger_phrases if clean_content.startswith(p)), "")
         words = message.content.split()
         phrase_word_count = len(matched_phrase.split())
         claim = " ".join(words[phrase_word_count:]).strip()
