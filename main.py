@@ -388,13 +388,13 @@ def format_source_label(url: str) -> str:
         return "Source"
 
 VERDICT_COLORS = {
-    "true": discord.Color.green(),
-    "false": discord.Color.red(),
-    "partially true": discord.Color.brand_green(),
-    "misleading": discord.Color.gold(),
-    "unverified": discord.Color.gold(),
-    "subjective": discord.Color.gold(),
-    "open-ended": discord.Color.from_rgb(135, 206, 250),
+    "true 🔋": discord.Color.green(),
+    "false 🪫": discord.Color.red(),
+    "partially true 🌱": discord.Color.brand_green(),
+    "misleading ⚠️": discord.Color.gold(),
+    "unverified 🔘": discord.Color.light_grey(),
+    "subjective 🔑": discord.Color.gold(),
+    "open-ended 🌐": discord.Color.from_rgb(135, 206, 250),
 }
 
 def build_fact_check_embed(claim: str, raw_text: str) -> discord.Embed:
@@ -417,7 +417,7 @@ def build_fact_check_embed(claim: str, raw_text: str) -> discord.Embed:
         source_label = format_source_label(source_url)
         source_line = f"\n\n**Source:** [{source_label}]({source_url})"
     
-    full_description = f"## Verdict: {verdict}\n\n{body}\n\n{source_line}"[:4000]
+    full_description = f"## Verdict: {verdict}\n\n{body}{source_line}"[:4000]
 
     embed = discord.Embed(
         description=full_description,
@@ -446,7 +446,7 @@ def build_conversational_verdict_embed(reply_text: str) -> discord.Embed:
         source_label = format_source_label(source_url)
         source_line = f"\n\n**Source:** [{source_label}]({source_url})"
     
-    full_description = f"## Verdict: {verdict}\n\n{body}\n\n{source_line}"[:4000]
+    full_description = f"## Verdict: {verdict}\n\n{body}{source_line}"[:4000]
 
     embed = discord.Embed(
         description=full_description,
