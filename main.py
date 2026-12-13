@@ -32,6 +32,7 @@ VERDICT_PATTERN = re.compile(r"This is\s*\*\*\[?([^\]\*]+?)\]?\*\*")
 
 # In-memory only: resets on restart/redeploy
 FACT_CHECK_HISTORY = collections.deque(maxlen=200)
+FACT_CHECK_BY_MSG_ID: dict[int, str] = {}
 VERDICT_COUNTS = collections.Counter()
 _synced = False
 
@@ -391,7 +392,7 @@ def build_fact_check_embed(claim: str, raw_text: str) -> discord.Embed:
     embed.set_footer(text="Gaia's Haven 🪷 • Green AI Verification")
     return embed
 
-def build_conversational_verdict_embed(reply_text: str) -> discord.Embed:
+def build_conversational_verdict_embed(reply_text: str, original_claim: str = "", is_reply: bool = False) -> discord.Embed:
     verdict_match = re.search(r"\*{0,2}Verdict:\s*([^\n\*]+)\*{0,2}", reply_text, re.IGNORECASE)
     verdict = verdict_match.group(1).strip().title() if verdict_match else "Verdict"
     color = VERDICT_COLORS.get(verdict.lower(), discord.Color.from_rgb(255, 215, 0))
@@ -404,20 +405,25 @@ def build_conversational_verdict_embed(reply_text: str) -> discord.Embed:
     body = URL_PATTERN.sub("", body)
     body = re.sub(r"\(\s*\)\s*$", "", body).strip()
 
+    claim_line = ""
+    if original_claim:
+        short_claim = " ".join(original_claim.split())[:200]
+        claim_line = f"\n\n**Claim:** {short_claim}"
+    
     source_line = ""
     if source_url:
         source_label = format_source_label(source_url)
         source_line = f"\n\n**Source:** [{source_label}]({source_url})"
 
     verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "🔎")
-    full_description = f"## Verdict: {verdict} {verdict_emoji}\n\n{body}{source_line}"[:4000]
+    full_description = f"## Verdict: {verdict} {verdict_emoji}\n\n{body}{claim_line}{source_line}"[:4000]
 
     embed = discord.Embed(
         description=full_description,
         color=color,
         timestamp=datetime.now(timezone.utc),
     )
-    embed.set_author(name="Follow-Up Thread")
+    embed.set_author(name="Follow-Up Thread" if is_reply else "Tammy's Quick Check")
     embed.set_footer(text="Gaia's Haven 🪷 • Green AI Verification")
     return embed
 
@@ -488,6 +494,11 @@ async def on_message(message):
           )
         if reply and reply.strip():
           if reply.lower().startswith("**verdict:") or reply.lower().startswith("verdict:"):
+            ref_id = message.reference.message_id if message.reference else None
+            original_claim = (
+                FACT_CHECK_BY_MSG_ID.get(ref_id)
+                or (FACT_CHECK_HISTORY[-1]["claim"] if FACT_CHECK_HISTORY else "")
+            ) if replied_to_tammy else ""
             embed = build_conversational_verdict_embed(reply)
             await message.channel.send(embed=embed)
           else:
@@ -596,7 +607,8 @@ async def on_message(message):
 
             if text.startswith("This is"):
                 embed = build_fact_check_embed(claim, text)
-                await message.channel.send(embed=embed)
+                sent_msg = await message.channel.send(embed=embed)
+                FACT_CHECK_BY_MSG_ID[sent_msg.id] = claim
                 try:
                     record_fact_check(message, claim, text)
                 except Exception as e:
