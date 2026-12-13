@@ -34,7 +34,6 @@ VERDICT_PATTERN = re.compile(r"This is\s*\*\*\[?([^\]\*]+?)\]?\*\*")
 FACT_CHECK_HISTORY = collections.deque(maxlen=200)
 FACT_CHECK_BY_MSG_ID: dict[int, str] = {}
 VERDICT_COUNTS = collections.Counter()
-_synced = False
 
 
 def record_fact_check(message, claim, text):
@@ -142,7 +141,6 @@ async def on_ready():
     print(f"Tammy is online as {bot.user}")
     if not _synced:
         try:
-            synced = await bot.tree.sync()
             _synced = True
             print(f"Synced {len(synced)} slash command(s): {[c.name for c in synced]}")
         except Exception as e:
