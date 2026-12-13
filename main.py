@@ -196,6 +196,8 @@ def _format_conversational_verdict(text: str) -> str:
 def clean_model_text(text: str) -> str:
     cleaned = TOOL_TAG_BLOCK_RE.sub("", text or "")
     cleaned = re.sub(r"</?(?:tool_call|think|arg_key|arg_value)[^>]*>", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\(\s*\[[^\]]{1,8}\]\s*\)", "", cleaned)
+    cleaned = re.sub(r"\s*\[\d+\]", "", cleaned)
     cleaned = cleaned.replace("—", ", ").replace("–", ", ")
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
     return _format_conversational_verdict(cleaned)
@@ -285,7 +287,7 @@ async def handle_conversational_reply(
           model="glm-5.3",
           messages=messages,
           reasoning_effort="low",
-          max_tokens=963,
+          max_tokens=532,
       )
       final_text = clean_model_text(
           final_completion.choices[0].message.content or ""
