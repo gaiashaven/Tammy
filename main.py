@@ -229,7 +229,7 @@ async def handle_conversational_reply(
         "Refer to members very occasionally as 'defender'. If greeted (like 'hi'), hit them back with a brief chill greeting like 'sup defender'.\n"
         "Respond naturally in 1-2 short sentences in your chill tone, occasionally offering advice and reminders on how to further the goal for Gaia's Haven. Never use hyphens, en dashes, or em dashes. Use commas or periods instead. If the user brings bratty or sassy energy, match it with bratty, playful, and unbothered sass.\n"
         "If asked 'why', questioned on a past check, or asked a follow up verdict question, format your reply with exact blank lines like this:\n"
-        "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified]**\n\n"
+        "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**. Use 'Clownery' if the claim is satire, parody, or an obvious meme/joke.n\n"
         "([One full https:// URL from search results, or omit if none])"
   )
 
@@ -345,6 +345,7 @@ VERDICT_COLORS = {
     "unverified": discord.Color.light_grey(),
     "subjective": discord.Color.gold(),
     "open-ended": discord.Color.from_rgb(135, 206, 250),
+    "clownery": discord.Color.pink(),
 }
 
 VERDICT_EMOJIS = {
@@ -355,6 +356,7 @@ VERDICT_EMOJIS = {
     "unverified": "<a:zun:1581600951436058698>",
     "subjective": "<a:zsub:1581596973767589908>",
     "open-ended": "<a:zopen:1581598120347701359>",
+    "clownery": "<a:zpnky:1581608472124858419>",
 }
 
 def build_fact_check_embed(claim: str, raw_text: str) -> discord.Embed:
@@ -564,12 +566,13 @@ async def on_message(message):
                             f"Context Data:\n{google_context}{await fetch_tavily_search(claim)}\n\n"
                             f"Claim to verify: {claim}\n\n"
                             "Strictly follow this exact format and nothing else:\n"
-                            "This is **[True/False/Partially True/Subjective/Open-ended/Misleading/Unverified]**. Dated and published in [Date]. [One sentence summary of the verification].\n\n"
+                            "This is **[True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**. Dated and published in [Date]. [One sentence summary of the verification].\n\n"
                             "[One sentence interesting context fact].\n\n"
                             "([Real Source URL])\n\n"
                            "CRITICAL DATE RULE: Replace [date] with the actual publication month and year found in the context data (e.g. October, 2026. Look closely at URLs, content snippets, or article text for dates). If no explicit date is found in the text or URL, replace [date] with ‘recent registries’.\n"
                             "CRITICAL LENGTH RULE: Keep both sentences brief and concise so they never get cut off.\n"
                             "CRITICAL ANSWER RULE: If the input is a definition or open-ended question, use 'Open-Ended' as the verdict and define it concisely.\n"
+                             "VERDICT RULE: If the claim comes from a satire, parody, or obvious joke/meme source, use 'Clownery' as the verdict.\n"
                         )
                     }
                 ],
