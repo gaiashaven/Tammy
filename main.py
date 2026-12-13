@@ -381,10 +381,10 @@ async def handle_conversational_reply(
 def format_source_label(url: str) -> str:
     try:
         host = urllib.parse.urlparse(url).netloc.lower()
-        host = re.sub(r"^www\.", "", host)
-        return name.replace("-", " ").title() if name else "Source"
+        host = re.sub(r"^www\.", "", host).strip()
+        return host.capitalize() or "View"
     except Exception:
-        return "Source"
+        return "View"
 
 VERDICT_COLORS = {
     "true": discord.Color.from_rgb(18, 227, 32),
