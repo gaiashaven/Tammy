@@ -468,14 +468,16 @@ async def on_message(message):
     matched_phrase = next((phrase for phrase in trigger_phrases if clean_content.startswith(phrase)), None)
     triggered = matched_phrase is not None
 
-    reaction_emojis = ["<a:zylw:1581484177189109820>", "<a:zcheck:1581484254020243542>"", "<a:zstrs:1581484238514167860>", "🎇"]
-
-    if bot.user in message.mentions or triggered or "tammy" in content:
+    if triggered:
       try:
-        chosen_emoji = random.choice(reaction_emojis)
-        await message.add_reaction(chosen_emoji)
+        await message.add_reaction("<a:zcheck:1581484254020243542>")
       except Exception as e:
-        print(f"Failed to add reaction: {e}")
+        print(f"Failed to add fact-check reaction: {e}")
+    elif bot.user in message.mentions or "tammy" in content:
+      try:
+        await message.add_reaction("<a:zylw:1581484177189109820>")
+      except Exception as e:
+        print(f"Failed to add chat reaction: {e}")
 
     if not triggered:
       replied_to_tammy = False
