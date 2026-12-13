@@ -380,7 +380,7 @@ async def handle_conversational_reply(
 VERDICT_COLORS = {
     "true": discord.Color.green(),
     "false": discord.Color.red(),
-    "partially true": discord.Color.light_green(),
+    "partially true": discord.Color.brand_green(),
     "misleading": discord.Color.gold(),
     "unverified": discord.Color.gold(),
     "subjective": discord.Color.gold(),
