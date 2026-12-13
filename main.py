@@ -181,7 +181,7 @@ def _format_conversational_verdict(text: str) -> str:
     url_match = URL_PATTERN.search(text)
     url = url_match.group(0).rstrip(".,;:!?'\"") if url_match else None
 
-    # Pull out the verdict label (e.g., "Partially True", "Unverified")
+    # Pull out the verdict label 
     verdict_match = re.search(r"\*{0,2}Verdict:\s*([^\n\.\*]+)\*{0,2}\.?", text)
     if not verdict_match:
         return text
@@ -349,12 +349,12 @@ VERDICT_COLORS = {
 
 VERDICT_EMOJIS = {
     "true": "<a:ztrue:1581548207010222141>",
-    "false": "<a:zfalse:1581548223959666779>",
-    "partially true": "🌱",
-    "misleading": "☢️",
-    "unverified": "🔘",
-    "subjective": "🔑",
-    "open-ended": "🌐",
+    "false": "<a:zfalse:1581586584430452777>",
+    "partially true": "<a:zptrue:1581596679524589680>",
+    "misleading": "<a:zmis:1581596700068417629>",
+    "unverified": "<a:zun:1581600951436058698>",
+    "subjective": "<a:zsub:1581596973767589908>",
+    "open-ended": "<a:zopen:1581598120347701359>",
 }
 
 def build_fact_check_embed(claim: str, raw_text: str) -> discord.Embed:
