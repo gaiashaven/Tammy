@@ -414,7 +414,7 @@ def build_conversational_verdict_embed(reply_text: str, original_claim: str = ""
         source_line = f"\n\n**Source:** [{source_label}]({source_url})"
 
     verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "🔎")
-    full_description = f"## Verdict: {verdict} {verdict_emoji}\n\n{body}{claim_line}{source_line}"[:4000]
+    full_description = f"{header}{body}{claim_line}{source_line}"[:4000]
 
     embed = discord.Embed(
         description=full_description,
@@ -482,7 +482,7 @@ async def on_message(message):
             else:
               replied_context = (
                   f"Message from {ref_msg.author.display_name} that the user is"
-                  f" replying to:\n{ref_msg.content}"
+                  f" replying to:\n{combined_ref}"
               )
         except Exception:
           pass
@@ -512,7 +512,7 @@ async def on_message(message):
                 FACT_CHECK_BY_MSG_ID.get(ref_id)
                 or (FACT_CHECK_HISTORY[-1]["claim"] if FACT_CHECK_HISTORY else "")
             ) if replied_to_tammy else ""
-            embed = build_conversational_verdict_embed(reply)
+            embed = build_conversational_verdict_embed(reply, original_claim, is_reply=replied_to_tammy)
             await message.channel.send(embed=embed)
           else:
             await message.channel.send(reply[:1900])
@@ -525,11 +525,19 @@ async def on_message(message):
 
         if message.reference:
             try:
-                replied_msg = await message.channel.fetch_message(message.reference.message_id)
-                ref_text = re.sub(r'https?://[^\s]+', '', replied_msg.content)
-                ref_text = ref_text.replace('**', '').replace('__', '').strip()
-                ref_text = re.sub(r'^[\s"\'?!.,]+|[\s"\'?!.,]+$', '', ref_text)
-                claim = f"{ref_text} {claim}".strip() if claim else ref_text
+                replied_msg = (message.reference.resolved) or await message.channel.fetch_message(message.reference.message_id)
+                
+                if replied_msg =
+                     emb_parts=[]
+                     for emb in replied_msg.embeds:
+                        for piece in [emb.title, emb.description]:
+                             if piece:
+                                emb_parts.append(piece)
+                     raw_ref = "\n".join([p for p in [replied_msg.content, *emb_parts] if p])
+                     ref_text = re.sub(r'https?://[^\s]+', '', replied_msg.content)
+                     ref_text = ref_text.replace('**', '').replace('__', '').strip()
+                     ref_text = re.sub(r'^[\s"\'?!.,]+|[\s"\'?!.,]+$', '', ref_text)
+                     claim = f"{ref_text} {claim}".strip() if claim else ref_text
             except Exception:
                 pass
 
