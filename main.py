@@ -377,6 +377,16 @@ async def handle_conversational_reply(
     return "my technoturtle signal glitched for a second, defender, run that back."
   
 
+def format_source_label(url: str) -> str:
+    try:
+        host = urllib.parse.urlparse(url).netloc.lower()
+        host = re.sub(r"^www\.", "", host)
+        # Drop the domain ending (.com, .org, .co.uk, .gov, etc.) and capitalize
+        name = re.sub(r"\.(?:co\.uk|org\.uk|gov\.uk|[a-z]{2,})$", "", host)
+        return name.replace("-", " ").title() if name else "Source"
+    except Exception:
+        return "Source"
+
 VERDICT_COLORS = {
     "true": discord.Color.green(),
     "false": discord.Color.red(),
@@ -402,19 +412,18 @@ def build_fact_check_embed(claim: str, raw_text: str) -> discord.Embed:
     body = URL_PATTERN.sub("", body)
     body = re.sub(r"\(\s*\)\s*$", "", body).strip()
 
+    full_description = f"# Verdict: {verdict}\n\n{body}"[:4000]
+
     embed = discord.Embed(
-        title=f"Verdict: {verdict}",
-        description=body[:4000],
+        description=full_description,
         color=color,
         timestamp=datetime.now(timezone.utc),
     )
-    embed.set_author(name="Tammy the Turtle • Gaia's Haven 🪷 Fact-Check")
-    embed.add_field(name="Claim", value=claim[:1024], inline=False)
 
     if source_url:
-        embed.add_field(name="Source", value=f"[View Source]({source_url})", inline=False)
+        embed.add_field(name="Source", value=f"[{source_label}]({source_url})", inline=True)
 
-    embed.set_footer(text="Gaia's Haven • Green AI Verification")
+    embed.set_footer(text="Gaia's Haven 🪷 • Tammy's Green AI Verification")
     return embed
 
 def build_conversational_verdict_embed(reply_text: str) -> discord.Embed:
@@ -430,16 +439,17 @@ def build_conversational_verdict_embed(reply_text: str) -> discord.Embed:
     body = URL_PATTERN.sub("", body)
     body = re.sub(r"\(\s*\)\s*$", "", body).strip()
 
+    full_description = f"# Verdict: {verdict}\n\n{body}"[:4000]
+
     embed = discord.Embed(
-        title=f"Verdict: {verdict}",
-        description=body[:4000],
+        description=full_description,
         color=color,
         timestamp=datetime.now(timezone.utc),
     )
-    embed.set_author(name="Tammy the Turtle • Gaia's Haven 🪷 Follow-Up")
+    embed.set_author(name="Follow-Up Thread")
     if source_url:
-        embed.add_field(name="Source", value=f"[View Source]({source_url})", inline=False)
-    embed.set_footer(text="Gaia's Haven • Green AI Verification")
+        embed.add_field(name="Source", value=f"[{source_label}]({source_url})", inline=True)
+    embed.set_footer(text="Gaia's Haven 🪷 • Tammy's Green AI Verification")
     return embed
 
 @bot.event
@@ -458,7 +468,7 @@ async def on_message(message):
     matched_phrase = next((phrase for phrase in trigger_phrases if clean_content.startswith(phrase)), None)
     triggered = matched_phrase is not None
 
-    reaction_emojis = ["<a:zylw:1581484177189109820>", "<a:zcheck:1581484254020243542>", "<a:zsun:1581484159610654831>", "<a:zstrs:1581484238514167860>", "🎇"]
+    reaction_emojis = ["<a:zylw:1581484177189109820>", "<a:zcheck:1581484254020243542>"", "<a:zstrs:1581484238514167860>", "🎇"]
 
     if bot.user in message.mentions or triggered or "tammy" in content:
       try:
