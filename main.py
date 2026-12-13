@@ -387,7 +387,7 @@ def format_source_label(url: str) -> str:
         return "Source"
 
 VERDICT_COLORS = {
-    "true": discord.Color.green(),
+    "true": discord.Color.from_rgb(18, 227, 32),
     "false": discord.Color.red(),
     "partially true": discord.Color.brand_green(),
     "misleading": discord.Color.orange(),
