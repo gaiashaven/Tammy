@@ -392,7 +392,7 @@ async def on_message(message):
     matched_phrase = next((phrase for phrase in trigger_phrases if clean_content.startswith(phrase)), None)
     triggered = matched_phrase is not None
 
-    reaction_emojis = ["💛", "🎇", "☀️", "🔑", "🕶️", "🏅"]
+    reaction_emojis = ["<a:zylw:1581484177189109820>", "<a:zcheck:1581484254020243542>", "<a:zcoin:1581484223351496724>", "<a:zsun:1581484159610654831>", "<a:zsponge:1581484279769071766>", "🎇", "🏅"]
 
     if bot.user in message.mentions or triggered or "tammy" in content:
       try:
