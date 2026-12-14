@@ -620,7 +620,7 @@ async def on_message(message):
                             f"Claim to verify: {claim}\n\n"
                             "Strictly follow this exact format and nothing else:\n"
                             "This is **[True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**. Dated and published in [Date]. [One sentence summary of the verification].\n\n"
-                            "Naturally say a [One sentence interesting context fact].\n\n"
+                            "[One sentence interesting context fact].\n\n"
                             "([Real Source URL])\n\n"
                            "CRITICAL DATE RULE: Replace [date] with the actual publication month and year found in the context data (e.g. October, 2026. Look closely at URLs, content snippets, or article text for dates). If no explicit date is found in the text or URL, replace [date] with ‘recent registries’.\n"
                             "CRITICAL LENGTH RULE: Keep both sentences brief and concise so they never get cut off.\n"
