@@ -320,11 +320,9 @@ async def handle_conversational_reply(
           stop=["User message:", "== ==", "### "],
           messages=messages,
           reasoning_effort="low",
-          max_tokens=369,
-      )
-      final_text = clean_model_text(
-          final_completion.choices[0].message.content or ""
-      )
+          max_tokens=369,)
+      
+    final_text = clean_model_text(final_completion.choices[0].message.content or "")
       return final_text or "i shell-circuited on that search, defender, ask me again."
 
     return clean_model_text(raw_content) or "say that again, defender, my signal flickered."
@@ -350,8 +348,7 @@ VERDICT_COLORS = {
     "unverified": discord.Color.light_grey(),
     "subjective": discord.Color.gold(),
     "open-ended": discord.Color.from_rgb(135, 206, 250),
-    "clownery": discord.Color.pink(),
-}
+    "clownery": discord.Color.pink(),}
 
 VERDICT_EMOJIS = {
     "true": "<a:ztrue:1581855475614486670>",
@@ -361,8 +358,7 @@ VERDICT_EMOJIS = {
     "unverified": "<a:zun:1581862386930028617>",
     "subjective": "<a:zsub:1581859553081954314>",
     "open-ended": "<a:zopen:1581860215119159336>",
-    "clownery": "<a:zpnky:1581608472124858419>",
-}
+    "clownery": "<a:zpnky:1581608472124858419>",}
 
 def build_fact_check_embed(claim: str, raw_text: str) -> discord.Embed:
     # Extract verdict label
@@ -397,8 +393,9 @@ def build_fact_check_embed(claim: str, raw_text: str) -> discord.Embed:
     return embed
 
 def build_conversational_verdict_embed(reply_text: str, original_claim: str = "", is_reply: bool = False) -> discord.Embed:
-    verdict_match = re.search(r"\*{0,2}Verdict:\s*([^\n\*]+)\*{0,2}", reply_text, re.IGNORECASE)
-    verdict = verdict_match.group(1).strip().title() if verdict_match else "Verdict"
+    verdict_match = re.search(r"\*{0,2}Verdict:\s*([^\n\*<]+)", reply_text, re.IGNORECASE)
+    raw_verdict = verdict_match.group(1).strip().rstrip(".") if verdict_match else "Verdict"
+    verdict = raw_verdict.title()
     color = VERDICT_COLORS.get(verdict.lower(), discord.Color.from_rgb(255, 215, 0))
 
     url_match = URL_PATTERN.search(reply_text)
@@ -412,10 +409,11 @@ def build_conversational_verdict_embed(reply_text: str, original_claim: str = ""
     body = URL_PATTERN.sub("", body)
     body = re.sub(r"<a?:[a-zA-Z0-9_]+:\d+>\s*", "", body)
     body = re.sub(r"\(\s*\)\s*$", "", body).strip()
+    body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*]+(?:\*{0,2})?\s*(?:<a?:[^>]+>)?\s*", "", reply_text, flags=re.IGNORECASE,).strip()
 
     header = ""
     if verdict:
-        verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "🔎")
+        verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "☀️")
         header = f"## Verdict: {verdict} {verdict_emoji}\n\n"
     
     claim_line = ""
@@ -428,7 +426,7 @@ def build_conversational_verdict_embed(reply_text: str, original_claim: str = ""
         source_label = format_source_label(source_url)
         source_line = f"\n\n**Source:** [{source_label}]({source_url})"
 
-    verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "🔎")
+    verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "☀️")
     full_description = f"{header}{body}{claim_line}{source_line}"[:4000]
 
     embed = discord.Embed(
