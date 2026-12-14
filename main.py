@@ -344,8 +344,8 @@ VERDICT_COLORS = {
 }
 
 VERDICT_EMOJIS = {
-    "true": "<a:ztrue:1581548207010222141>",
-    "false": "<a:zx:1581849086770942132>",
+    "true": "<a:ztrue:1581855475614486670>",
+    "false": "<a:zfalse:1581853062744510644>",
     "partially true": "<a:zptrue:1581596679524589680>",
     "misleading": "<a:zmis:1581837446390350019>",
     "unverified": "<a:zun:1581600951436058698>",
@@ -408,7 +408,7 @@ def build_conversational_verdict_embed(reply_text: str, original_claim: str = ""
     claim_line = ""
     if original_claim:
         short_claim = " ".join(original_claim.split())[:200]
-        claim_line = f"\n\n**Claim:** {short_claim}"
+        claim_line = f"\n\n**OG Claim:** {short_claim}"
     
     source_line = ""
     if source_url:
