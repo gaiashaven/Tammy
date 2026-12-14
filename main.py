@@ -292,7 +292,7 @@ async def handle_conversational_reply(
 
       final_completion = green_client.chat.completions.create(
           model="glm-5.3",
-          stop=["User message:", "== ==", "### "]
+          stop=["User message:", "== ==", "### "],
           messages=messages,
           reasoning_effort="low",
           max_tokens=369,
@@ -316,7 +316,7 @@ async def handle_conversational_reply(
       })
       final_completion = green_client.chat.completions.create(
           model="glm-5.3",
-          stop=["User message:", "== ==", "### "]
+          stop=["User message:", "== ==", "### "],
           messages=messages,
           reasoning_effort="low",
           max_tokens=369,
