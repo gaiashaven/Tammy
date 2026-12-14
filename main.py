@@ -323,10 +323,10 @@ async def handle_conversational_reply(
           max_tokens=369,
       )
       
-    final_text = clean_model_text(
+      final_text = clean_model_text(
          final_completion.choices[0].message.content or ""
-    )
-    return final_text or "i shell-circuited on that search, defender, ask me again."
+      )
+      return final_text or "i shell-circuited on that search, defender, ask me again."
 
     return clean_model_text(raw_content) or "say that again, defender, my signal flickered."
 
@@ -405,14 +405,18 @@ def build_conversational_verdict_embed(reply_text: str, original_claim: str = ""
     source_url = url_match.group(0).rstrip(".,;:!?'\"") if url_match else None
 
     # Strip the header, markdown links, custom emoji tags, and trailing "(URL)"
-    body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*]+\*{0,2}\s*", "", reply_text, flags=re.IGNORECASE).strip()
+    body = re.sub(
+        r"^\*{0,2}Verdict:\s*[^\n\*<]+(?:\*{0,2})?\s*(?:<a?:[^>]+>)?\s*",
+        "",
+        reply_text,
+        flags=re.IGNORECASE,
+    ).strip()
     body = re.sub(r"\(\s*\[[^\]]+\]\(\s*https?://[^)\s]+\s*\)\s*\)", "", body)
     body = re.sub(r"\[[^\]]+\]\(\s*https?://[^)\s]+\s*\)", "", body)
     body = re.sub(r"\(\s*https?://[^)\s]+\s*\)", "", body)
     body = URL_PATTERN.sub("", body)
-    body = re.sub(r"<a?:[a-zA-Z0-9_]+:\d+>\s*", "", body)
+    body = re.sub(r"<a?:[a-zA-Z0-9_]+:\d+>\s*", "", body, flags=re.IGNORECASE)
     body = re.sub(r"\(\s*\)\s*$", "", body).strip()
-    body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*]+(?:\*{0,2})?\s*(?:<a?:[^>]+>)?\s*", "", reply_text, flags=re.IGNORECASE,).strip()
 
     header = ""
     if verdict:
