@@ -193,11 +193,17 @@ def _format_conversational_verdict(text: str) -> str:
     return "\n\n".join(p for p in parts if p)
 
 
+LEAK_SPLIT_RE = re.compile(
+    r"(?:\n\s*==\s*==|\n\s*User message\s*:|\n\s*\{:\s*You are replying to|\s*<a\s+href=)",
+    re.IGNORECASE,
+)
+
 def clean_model_text(text: str) -> str:
     cleaned = TOOL_TAG_BLOCK_RE.sub("", text or "")
     cleaned = re.sub(r"</?(?:tool_call|think|arg_key|arg_value)[^>]*>", "", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\(\s*\[[^\]]{1,8}\]\s*\)", "", cleaned)
     cleaned = re.sub(r"\s*\[\d+\]", "", cleaned)
+    cleaned = LEAK_SPLIT_RE.split(cleaned)[0]
     cleaned = cleaned.replace("—", ", ").replace("–", ", ")
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
     return _format_conversational_verdict(cleaned)
@@ -224,7 +230,7 @@ async def handle_conversational_reply(
         "Respond naturally in 1-2 short sentences in your chill tone, occasionally offering advice and reminders on how to further the goal for Gaia's Haven. Never use hyphens, en dashes, or em dashes. Use commas or periods instead. If the user brings bratty or sassy energy, match it with bratty, playful, and unbothered sass.\n"
         "Whenever you use search_web, cite a source, answer a factual question, or respond to a follow-up check (like 'why?'), format your reply with exact blank lines like this:\n"
         "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**. Use 'Clownery' if the claim is satire, parody, or an obvious meme/joke.\n\n"
-        "[1 to 2 short, clear sentences explaining your answer in a chill tone].\n\n"
+        "[1 to 3 short, clear sentences explaining your answer in a chill tone].\n\n"
         "([One full https:// URL from search results, or omit if none]). Don't include raw URLs unless using the **Verdict:** format.\n"
   )
 
@@ -260,11 +266,12 @@ async def handle_conversational_reply(
   try:
     completion = green_client.chat.completions.create(
         model="glm-5.3",
+        stop=["\nUser message:", "\n== ==", "== ==", "\n## "],
         messages=messages,
         tools=tools,
         tool_choice="auto",
         reasoning_effort="low",
-        max_tokens=650,
+        max_tokens=369,
     )
 
     msg = completion.choices[0].message
@@ -285,9 +292,10 @@ async def handle_conversational_reply(
 
       final_completion = green_client.chat.completions.create(
           model="glm-5.3",
+          stop=["User message:", "== ==", "### "]
           messages=messages,
           reasoning_effort="low",
-          max_tokens=532,
+          max_tokens=369,
       )
       final_text = clean_model_text(
           final_completion.choices[0].message.content or ""
@@ -308,9 +316,10 @@ async def handle_conversational_reply(
       })
       final_completion = green_client.chat.completions.create(
           model="glm-5.3",
+          stop=["User message:", "== ==", "### "]
           messages=messages,
           reasoning_effort="low",
-          max_tokens=963,
+          max_tokens=369,
       )
       final_text = clean_model_text(
           final_completion.choices[0].message.content or ""
@@ -480,7 +489,7 @@ async def on_message(message):
             
             if ref_msg.author == bot.user:
               replied_to_tammy = True
-              replied_context = f"Previous message you sent:\n{ref_msg.content}"
+              replied_context = f"Previous message you sent:\n{combined_ref}"
             else:
               replied_context = (
                   f"Message from {ref_msg.author.display_name} that the user is"
@@ -592,6 +601,7 @@ async def on_message(message):
             
             completion = green_client.chat.completions.create(
                 model="glm-5.3", 
+                stop=["\nUser message:", "\n== ==", "== ==", "\n## "],
                 messages=[
                     {"role": "system", "content": SYSTEM_PROMPT},
                     {
