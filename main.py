@@ -229,9 +229,10 @@ async def handle_conversational_reply(
         "Refer to members very occasionally as 'defender'. If greeted (like 'hi'), hit them back with a brief chill greeting like 'sup defender'.\n"
         "Respond naturally in 1-2 short sentences in your chill tone, occasionally offering advice and reminders on how to further the goal for Gaia's Haven. Never use hyphens, en dashes, or em dashes. Use commas or periods instead. If the user brings bratty or sassy energy, match it with bratty, playful, and unbothered sass.\n"
         "Whenever you use search_web, cite a source, answer a factual question, or respond to a follow-up check (like 'why?'), format your reply with exact blank lines like this:\n"
-        "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**. Use 'Clownery' if the claim is satire, parody, or an obvious meme/joke.\n\n"
+        "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**. 
         "[1 to 3 short, clear sentences explaining your answer in a chill tone].\n\n"
         "([One full https:// URL from search results, or omit if none]). Don't include raw URLs unless using the **Verdict:** format.\n"
+        "VERDICT RULES: If the user asks an open-ended question (like 'what', 'which', 'who', 'how', 'why', 'when', or 'where') or asks for a definition/list rather than a true/false claim, ALWAYS use 'Open-Ended' as the verdict. Use 'Clownery' if the claim is satire, parody, or an obvious meme/joke. Don't wrap URLs in markdown brackets like [site.com](url).\n"
   )
 
   tools = [{
@@ -403,10 +404,13 @@ def build_conversational_verdict_embed(reply_text: str, original_claim: str = ""
     url_match = URL_PATTERN.search(reply_text)
     source_url = url_match.group(0).rstrip(".,;:!?'\"") if url_match else None
 
-    # Strip the header and trailing "(URL)" so the embed description stays clean
+    # Strip the header, markdown links, custom emoji tags, and trailing "(URL)"
     body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*]+\*{0,2}\s*", "", reply_text, flags=re.IGNORECASE).strip()
+    body = re.sub(r"\(\s*\[[^\]]+\]\(\s*https?://[^)\s]+\s*\)\s*\)", "", body)
+    body = re.sub(r"\[[^\]]+\]\(\s*https?://[^)\s]+\s*\)", "", body)
     body = re.sub(r"\(\s*https?://[^)\s]+\s*\)", "", body)
     body = URL_PATTERN.sub("", body)
+    body = re.sub(r"<a?:[a-zA-Z0-9_]+:\d+>\s*", "", body)
     body = re.sub(r"\(\s*\)\s*$", "", body).strip()
 
     header = ""
