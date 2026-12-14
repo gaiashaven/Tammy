@@ -346,11 +346,11 @@ VERDICT_COLORS = {
 VERDICT_EMOJIS = {
     "true": "<a:ztrue:1581855475614486670>",
     "false": "<a:zfalse:1581853062744510644>",
-    "partially true": "<a:zptrue:1581596679524589680>",
+    "partially true": "<a:zptrue:1581862446723764266>",
     "misleading": "<a:zmis:1581837446390350019>",
-    "unverified": "<a:zun:1581600951436058698>",
-    "subjective": "<a:zsub:1581847432378064906>",
-    "open-ended": "<a:zopen:1581598120347701359>",
+    "unverified": "<a:zun:1581862386930028617>",
+    "subjective": "<a:zsub:1581859553081954314>",
+    "open-ended": "<a:zopen:1581860215119159336>",
     "clownery": "<a:zpnky:1581608472124858419>",
 }
 
