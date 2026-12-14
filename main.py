@@ -320,10 +320,13 @@ async def handle_conversational_reply(
           stop=["User message:", "== ==", "### "],
           messages=messages,
           reasoning_effort="low",
-          max_tokens=369,)
+          max_tokens=369,
+      )
       
-    final_text = clean_model_text(final_completion.choices[0].message.content or "")
-      return final_text or "i shell-circuited on that search, defender, ask me again."
+    final_text = clean_model_text(
+         final_completion.choices[0].message.content or ""
+    )
+    return final_text or "i shell-circuited on that search, defender, ask me again."
 
     return clean_model_text(raw_content) or "say that again, defender, my signal flickered."
 
