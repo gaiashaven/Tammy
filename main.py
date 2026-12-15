@@ -642,11 +642,6 @@ async def on_message(message):
                             "([Real Source URL])\n\n"
                             "CRITICAL DATE RULE: Replace [Date] with the 'Published Date:' value from the matching source in Context Data (e.g. December, 2026). Only if 'Published Date:' says 'Not provided in metadata' AND no date appears in the URL or snippet, replace [Date] with 'recent registries'.\n"
                             "CRITICAL LENGTH RULE: Keep both sentences brief and concise so they never get cut off.\n"
-                            "VERDICT RULES:\n"
-                             "- Use 'True', 'False', 'Partially True', or 'Misleading' when evaluating a factual claim.\n"
-                             "- Use 'Open-Ended' when the user asks a broad (like 'what', 'which', 'who', 'how', 'why', 'when', or 'where') or asks for a definition, list, or explanation.\n"
-                             "- Use 'Clownery' if the claim is satire, parody, or an obvious joke/meme.\n"
-                             "- Use 'Subjective' if the claim can be interpreted as subjective. 'Unverified' if live search results do not confirm or refute the claim.\n"
                         )
                     }
                 ],
