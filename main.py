@@ -424,27 +424,18 @@ def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = 
     url_match = URL_PATTERN.search(raw_text)
     source_url = url_match.group(0).rstrip(".,;:!?'\"") if url_match else None
 
-    body = re.sub(
-        r"^\*{0,2}Verdict:\s*[^\n\*<]+(?:\*{0,2})?\s*(?:<a?:[^>]+>)?\s*",
-        "",
-        raw_text,
-        flags=re.IGNORECASE,
-    ).strip()
+    body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*<]+\*{0,2}\.?\s*(?:<a?:[^>]+>)?\s*", "", raw_text, flags=re.IGNORECASE,).strip()
     body = re.sub(r"\(\s*\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)\s*\)", "", body)
     body = re.sub(r"\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)", "", body)
     body = re.sub(r"\(\s*https?://[^)\s]+\s*\)", "", body)
     body = URL_PATTERN.sub("", body)
     body = re.sub(r"<a?:[a-zA-Z0-9_]+:\d+>\s*", "", body, flags=re.IGNORECASE)
-    body = re.sub(
-        r"\*{0,2}Sources?:\*{0,2}\s*(?:\[[^\]]*\]|and|,|\s)*$",
-        "",
-        body,
-        flags=re.IGNORECASE,
-    ).strip()
+    body = re.sub(r"\*{0,2}Sources?:\*{0,2}\s*(?:\[[^\]]*\]|and|,|\s)*$", "", body, flags=re.IGNORECASE,).strip()
     body = re.sub(r"\(\s*\)", "", body)
     body = re.sub(r"[\(\[\]\)]+\s*$", "", body)
     body = re.sub(r"[ \t]+", " ", body)
     body = re.sub(r"\n{3,}", "\n\n", body).strip()
+    body = re.sub(r"^\.\s*", "", body).strip()
 
     header = f"## Verdict: {verdict} {verdict_emoji}\n\n" if verdict else ""
 
