@@ -661,12 +661,17 @@ async def on_message(message):
             text = getattr(raw, 'content', '') or getattr(raw, 'reasoning_content', '') or ''
             text = text.strip()
 
+            # Trim any accidental text before **Verdict:
+            verdict_pos = text.lower().find("verdict:")
+            if verdict_pos != -1:
+                prefix_start = text.rfind("**", 0, verdict_pos)
+                text = text[prefix_start if prefix_start != -1 else verdict_pos:].strip()
             
             if not text:
                 raise ValueError("Empty reply from GreenPT")
 
             if "verdict:" in text.lower():
-                embed = build_verdict_embed(claim, text)
+                embed = build_verdict_embed(text, topic_text=claim, author_name="Tammy's Fact-Check",)
                 sent_msg = await message.channel.send(embed=embed)
                 FACT_CHECK_BY_MSG_ID[sent_msg.id] = claim
                 try:
