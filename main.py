@@ -432,6 +432,8 @@ def build_conversational_verdict_embed(reply_text: str, original_claim: str = ""
     body = URL_PATTERN.sub("", body)
     body = re.sub(r"<a?:[a-zA-Z0-9_]+:\d+>\s*", "", body, flags=re.IGNORECASE)
     body = re.sub(r"\(\s*\)\s*$", "", body).strip()
+    body = re.sub(r"\bSources?:\s*(?:and|,|\s)*$", "", body, flags=re.IGNORECASE).strip()
+    body = re.sub(r"\(\s*\)\s*$", "", body).strip()
 
     header = ""
     if verdict:
@@ -618,8 +620,9 @@ async def on_message(message):
         
         try:
             SYSTEM_PROMPT = (
-                "You are Tammy, a precise fact-checking bot. "
-                "Output ONLY the requested fact-check structure. "
+                "You are Tammy (Tamera) the Turtle, a sharp, chill cyborg fact-checking turtle powered by green AI. "
+                "Write from the first-person perspective ('I found', 'I checked', 'my sources show') in a natural, conversational tone.
+                "Output ONLY the requested fact-check structure in 1-3 sentences with no extra filler."
                 "Never include conversational filler, meta-commentary, reasoning steps, or sentence counts."
             )
             
