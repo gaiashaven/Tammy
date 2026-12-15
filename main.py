@@ -661,18 +661,12 @@ async def on_message(message):
             text = getattr(raw, 'content', '') or getattr(raw, 'reasoning_content', '') or ''
             text = text.strip()
 
-            # Clean up potential LLM conversational leakage
-            if "This is" in text:
-                text = "This is " + text.split("This is")[-1].strip()
-            elif "Hm, I couldn't" not in text:
-                 # Fallback safety if it missed the formatting entirely
-                 text = f"Hm, I couldn't find anything related to '{claim}'."
             
             if not text:
                 raise ValueError("Empty reply from GreenPT")
 
             if "verdict:" in text.lower():
-                embed = build_fact_check_embed(claim, text)
+                embed = build_verdict_embed(claim, text)
                 sent_msg = await message.channel.send(embed=embed)
                 FACT_CHECK_BY_MSG_ID[sent_msg.id] = claim
                 try:
