@@ -546,7 +546,6 @@ async def on_message(message):
               message, message.content, full_context
           )
         if reply and reply.strip():
-        
           if reply.lower().startswith("**verdict:") or reply.lower().startswith("verdict:"):
             embed = build_verdict_embed(
                 reply,
@@ -554,6 +553,8 @@ async def on_message(message):
                 author_name="Follow-Up Thread" if replied_to_tammy else "Tammy's Quick Check",
             )
             await message.channel.send(embed=embed)
+          else: 
+            await message.channel.send(reply[:1900])
 
     if triggered:
         words = message.content.split()
