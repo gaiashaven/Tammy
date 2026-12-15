@@ -8,7 +8,6 @@ from discord.ext import commands
 import urllib.parse
 import aiohttp
 from openai import OpenAI
-import random
 import json
 
 TAMMY_ID = 1557954041605132390
@@ -28,7 +27,7 @@ green_client = OpenAI(base_url="https://api.greenpt.ai/v1", api_key=GREENPT_API_
 MAX_REPLY_LENGTH = 1900
 
 URL_PATTERN = re.compile(r"https?://[^\s)\]>]+")
-VERDICT_PATTERN = re.compile(r"This is\s*\*\*\[?([^\]\*]+?)\]?\*\*")
+CONVERSATIONAL_VERDICT_RE = re.compile(r"\*{0,2}Verdict:\s*([^\n\*<]+)", re.IGNORECASE)
 
 # In-memory only: resets on restart/redeploy
 FACT_CHECK_HISTORY = collections.deque(maxlen=200)
@@ -38,8 +37,8 @@ VERDICT_COUNTS = collections.Counter()
 
 def record_fact_check(message, claim, text):
     """Store a successful fact-check in the in-memory history."""
-    match = VERDICT_PATTERN.search(text)
-    verdict = match.group(1).strip() if match else "Unknown"
+    match = CONVERSATIONAL_VERDICT_RE.search(text)
+    verdict = match.group(1).strip().rstrip(".") if match else "Unknown"
     guild = message.guild.name if message.guild else "DM"
     channel = getattr(message.channel, "name", None) or "DM"
     FACT_CHECK_HISTORY.append({
@@ -202,7 +201,9 @@ def _format_conversational_verdict(text: str) -> str:
     body = re.sub(r"\*{0,2}Sources?:\*{0,2}\s*(?:\[[^\]]*\])?\s*", "", body, flags=re.IGNORECASE)
     body = re.sub(r"\(\s*(?:[a-z0-9-]+\.[a-z]{2,}(?:,\s*)?)+\s*\)", "", body, flags=re.IGNORECASE)
     body = re.sub(r"[\(\[\]\)]+\s*$", "", body)
-    body = re.sub(r"\s+", " ", body).strip()
+    body = re.sub(r"[ \t]+", " ", body)
+    body = re.sub(r"\n{3,}", "\n\n", body).strip()
+    body = re.sub(r"\(\s*\)", "", body)
 
     parts = [f"**Verdict: {verdict_label}**", body]
     if url:
@@ -225,9 +226,7 @@ def clean_model_text(text: str) -> str:
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
     return _format_conversational_verdict(cleaned)
 
-async def handle_conversational_reply(
-    message, user_text: str, prior_bot_text: str = "", member_info: dict | None = None
-):
+async def handle_conversational_reply(message, user_text: str, prior_bot_text: str = ""):
   context_block = (
       f"Previous message you sent:\n{prior_bot_text}\n\n"
       if prior_bot_text
@@ -248,7 +247,7 @@ async def handle_conversational_reply(
         "Use search_web when answering factual questions or giving verdicts so you have a real source URL to cite. Whenever you use search_web, cite a source, answer a factual question, or respond to a follow-up check (like 'why?'), format your reply with exact blank lines like this:\n"
         "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**.\n\n"
         "[1 to 2 short, clear sentences explaining your answer in a chill tone].\n\n"
-        "[One sentence interesting context fact].\n\n"
+        "[1 short sentence interesting context fact].\n\n"
         "([One full https:// URL from search results, or omit if none]). Don't include raw URLs unless using the **Verdict:** format.\n"
         "VERDICT RULES:\n"
          "- Use 'True', 'False', 'Partially True', or 'Misleading' when evaluating a factual claim.\n"
@@ -365,6 +364,33 @@ def format_source_label(url: str) -> str:
     except Exception:
         return "View"
 
+def generate_topic_label(text_or_claim: str) -> str:
+    """Ask glm-5.3 for a concise 2-5 word topic label for any claim or follow-up."""
+    cleaned_input = " ".join((text_or_claim or "").split())[:300]
+    if not cleaned_input:
+        return ""
+    try:
+        resp = green_client.chat.completions.create(
+            model="glm-5.3",
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "Summarize the core subject into a concise 2 to 5 word topic title. "
+                        "Output ONLY the topic title with no punctuation, quotes, or filler."
+                    ),
+                },
+                {"role": "user", "content": cleaned_input},
+            ],
+            reasoning_effort="low",
+            max_tokens=30,
+        )
+        topic = (resp.choices[0].message.content or "").strip().strip("\"'`")
+        topic = re.sub(r"</?(?:tool_call|think)[^>]*>", "", topic, flags=re.IGNORECASE).strip()
+        return topic[:80]
+    except Exception:
+        return ""
+
 VERDICT_COLORS = {
     "true": discord.Color.from_rgb(18, 227, 32),
     "false": discord.Color.red(),
@@ -385,89 +411,62 @@ VERDICT_EMOJIS = {
     "open-ended": "<a:zopen:1581860215119159336>",
     "clownery": "<a:zpnky:1581608472124858419>",}
 
-def build_fact_check_embed(claim: str, raw_text: str) -> discord.Embed:
-    # Extract verdict label
-    verdict_match = re.search(r"This is\s*\*\*\[?([^\]\*]+?)\]?\*\*\.", raw_text)
-    verdict = verdict_match.group(1).strip() if verdict_match else "Fact-Check"
-    color = VERDICT_COLORS.get(verdict.lower(), discord.Color.from_rgb(255, 215, 0))
 
-    # Extract source URL at the bottom
+def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = "Tammy's Fact-Check",) -> discord.Embed:
+    verdict_match = CONVERSATIONAL_VERDICT_RE.search(raw_text)
+    raw_verdict = (
+        verdict_match.group(1).strip().rstrip(".") if verdict_match else "Verdict"
+    )
+    verdict = raw_verdict.title()
+    color = VERDICT_COLORS.get(verdict.lower(), discord.Color.from_rgb(255, 215, 0))
+    verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "☀️")
+
     url_match = URL_PATTERN.search(raw_text)
     source_url = url_match.group(0).rstrip(".,;:!?'\"") if url_match else None
 
-    # Clean up body text (remove the "This is **Verdict**." prefix and trailing "(URL)")
-    body = re.sub(r"^This is\s*\*\*\[?[^\]\*]+?\]?\*\*\.\s*", "", raw_text).strip()
-    body = URL_PATTERN.sub("", body)
-    body = re.sub(r"\(\s*\)\s*$", "", body).strip()
-
-    source_line = ""
-    if source_url:
-        source_label = format_source_label(source_url)
-        source_line = f"\n\n**Source:** [{source_label}]({source_url})"
-    
-    verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "🔎")
-    full_description = f"## Verdict: {verdict} {verdict_emoji}\n\n{body}{source_line}"[:4000]
-
-    embed = discord.Embed(
-        description=full_description,
-        color=color,
-        timestamp=datetime.now(timezone.utc),
-    )
-    embed.set_author(name="Tammy's Fact-Check")
-    embed.set_footer(text="Gaia's Haven 🪷 • Green AI Verification")
-    return embed
-
-def build_conversational_verdict_embed(reply_text: str, original_claim: str = "", is_reply: bool = False) -> discord.Embed:
-    verdict_match = re.search(r"\*{0,2}Verdict:\s*([^\n\*<]+)", reply_text, re.IGNORECASE)
-    raw_verdict = verdict_match.group(1).strip().rstrip(".") if verdict_match else "Verdict"
-    verdict = raw_verdict.title()
-    color = VERDICT_COLORS.get(verdict.lower(), discord.Color.from_rgb(255, 215, 0))
-
-    url_match = URL_PATTERN.search(reply_text)
-    source_url = url_match.group(0).rstrip(".,;:!?'\"") if url_match else None
-
-    # Strip the header, markdown links, custom emoji tags, and trailing "(URL)"
     body = re.sub(
         r"^\*{0,2}Verdict:\s*[^\n\*<]+(?:\*{0,2})?\s*(?:<a?:[^>]+>)?\s*",
         "",
-        reply_text,
+        raw_text,
         flags=re.IGNORECASE,
     ).strip()
-    body = re.sub(r"\(\s*\[[^\]]+\]\(\s*https?://[^)\s]+\s*\)\s*\)", "", body)
-    body = re.sub(r"\[[^\]]+\]\(\s*https?://[^)\s]+\s*\)", "", body)
+    body = re.sub(r"\(\s*\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)\s*\)", "", body)
+    body = re.sub(r"\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)", "", body)
     body = re.sub(r"\(\s*https?://[^)\s]+\s*\)", "", body)
     body = URL_PATTERN.sub("", body)
     body = re.sub(r"<a?:[a-zA-Z0-9_]+:\d+>\s*", "", body, flags=re.IGNORECASE)
-    body = re.sub(r"\(\s*\)\s*$", "", body).strip()
-    body = re.sub(r"\bSources?:\s*(?:and|,|\s)*$", "", body, flags=re.IGNORECASE).strip()
-    body = re.sub(r"\(\s*\)\s*$", "", body).strip()
+    body = re.sub(
+        r"\*{0,2}Sources?:\*{0,2}\s*(?:\[[^\]]*\]|and|,|\s)*$",
+        "",
+        body,
+        flags=re.IGNORECASE,
+    ).strip()
+    body = re.sub(r"\(\s*\)", "", body)
+    body = re.sub(r"[\(\[\]\)]+\s*$", "", body)
+    body = re.sub(r"[ \t]+", " ", body)
+    body = re.sub(r"\n{3,}", "\n\n", body).strip()
 
-    header = ""
-    if verdict:
-        verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "☀️")
-        header = f"## Verdict: {verdict} {verdict_emoji}\n\n"
-    
-    claim_line = ""
-    if original_claim:
-        short_claim = " ".join(original_claim.split())[:200]
-        claim_line = f"\n\n**OG Claim:** {short_claim}"
-    
+    header = f"## Verdict: {verdict} {verdict_emoji}\n\n" if verdict else ""
+
+    topic = generate_topic_label(topic_text or raw_text)
+    topic_line = f"\n\n**Topic:** {topic}" if topic else ""
+
     source_line = ""
     if source_url:
         source_label = format_source_label(source_url)
         source_line = f"\n\n**Source:** [{source_label}]({source_url})"
 
-    verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "☀️")
-    full_description = f"{header}{body}{claim_line}{source_line}"[:4000]
+    full_description = f"{header}{body}{topic_line}{source_line}"[:4000]
 
     embed = discord.Embed(
         description=full_description,
         color=color,
         timestamp=datetime.now(timezone.utc),
     )
-    embed.set_author(name="Follow-Up Thread" if is_reply else "Tammy's Quick Check")
+    embed.set_author(name=author_name)
     embed.set_footer(text="Gaia's Haven 🪷 • Green AI Verification")
     return embed
+
 
 @bot.event
 async def on_message(message):
@@ -547,19 +546,14 @@ async def on_message(message):
               message, message.content, full_context
           )
         if reply and reply.strip():
-          has_verdict = bool(re.search(r"\*{0,2}verdict\s*:", reply, re.IGNORECASE))
-          has_source = bool(URL_PATTERN.search(reply))
         
           if reply.lower().startswith("**verdict:") or reply.lower().startswith("verdict:"):
-            ref_id = message.reference.message_id if message.reference else None
-            original_claim = (
-                FACT_CHECK_BY_MSG_ID.get(ref_id)
-                or (FACT_CHECK_HISTORY[-1]["claim"] if FACT_CHECK_HISTORY else "")
-            ) if replied_to_tammy else ""
-            embed = build_conversational_verdict_embed(reply, original_claim, is_reply=replied_to_tammy)
+            embed = build_verdict_embed(
+                reply,
+                topic_text=replied_context or message.content,
+                author_name="Follow-Up Thread" if replied_to_tammy else "Tammy's Quick Check",
+            )
             await message.channel.send(embed=embed)
-          else:
-            await message.channel.send(reply[:1900])
 
     if triggered:
         words = message.content.split()
@@ -572,16 +566,17 @@ async def on_message(message):
                 replied_msg = (message.reference.resolved) or await message.channel.fetch_message(message.reference.message_id)
                 
                 if replied_msg:
-                     emb_parts=[]
-                     for emb in replied_msg.embeds:
-                        for piece in [emb.title, emb.description]:
-                             if piece:
-                                emb_parts.append(piece)
-                     raw_ref = "\n".join([p for p in [replied_msg.content, *emb_parts] if p])
-                     ref_text = re.sub(r'https?://[^\s]+', '', replied_msg.content)
-                     ref_text = ref_text.replace('**', '').replace('__', '').strip()
-                     ref_text = re.sub(r'^[\s"\'?!.,]+|[\s"\'?!.,]+$', '', ref_text)
-                     claim = f"{ref_text} {claim}".strip() if claim else ref_text
+                    emb_parts = [
+                        piece
+                        for emb in replied_msg.embeds
+                        for piece in (emb.title, emb.description)
+                        if piece
+                    ]
+                    base_ref = replied_msg.content or "\n".join(emb_parts)
+                    ref_text = re.sub(r"https?://[^\s]+", "", base_ref)
+                    ref_text = ref_text.replace("**", "").replace("__", "").strip()
+                    ref_text = re.sub(r'^[\s"\'?!.,]+|[\s"\'?!.,]+$', "", ref_text)
+                    claim = f"{ref_text} {claim}".strip() if claim else ref_text
             except Exception:
                 pass
 
@@ -644,7 +639,7 @@ async def on_message(message):
                             f"Context Data:\n{google_context}{await fetch_tavily_search(claim)}\n\n"
                             f"Claim to verify: {claim}\n\n"
                             "Strictly follow this exact format and nothing else:\n"
-                            "This is **[True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**. Dated and published in [Date]. [One sentence summary of the verification].\n\n"
+                            "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**. Dated and published in [Date]. [One sentence summary of the verification].\n\n"
                             "[One sentence interesting context fact].\n\n"
                             "([Real Source URL])\n\n"
                             "CRITICAL DATE RULE: Replace [Date] with the 'Published Date:' value from the matching source in Context Data (e.g. December, 2026). Only if 'Published Date:' says 'Not provided in metadata' AND no date appears in the URL or snippet, replace [Date] with 'recent registries'.\n"
@@ -675,7 +670,7 @@ async def on_message(message):
             if not text:
                 raise ValueError("Empty reply from GreenPT")
 
-            if text.startswith("This is"):
+            if "verdict:" in text.lower():
                 embed = build_fact_check_embed(claim, text)
                 sent_msg = await message.channel.send(embed=embed)
                 FACT_CHECK_BY_MSG_ID[sent_msg.id] = claim
