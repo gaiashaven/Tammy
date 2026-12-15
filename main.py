@@ -74,6 +74,12 @@ def format_month_year(raw_date):
     return "Unknown Date"
 
 
+def extract_date_from_url(url: str) -> str:
+    match = re.search(r"/(20\d{2})/(0[1-9]|1[0-2])(?:/\d{2})?/", url or "")
+    if match:
+        return format_month_year(f"{match.group(1)}-{match.group(2)}-01")
+    return ""
+
 async def fetch_tavily_search(query: str) -> str:
     """Queries Tavily API for real-time news snippets, real dates, and live source URLs."""
     tavily_key = os.getenv("TAVILY_API_KEY")
@@ -100,11 +106,16 @@ async def fetch_tavily_search(query: str) -> str:
                     # Flatten results into a neat context block for GLM to read
                     context_lines = []
                     for res in results:
+                        src_url = res.get("url") or ""
                         raw_pub = res.get("published_date") or ""
-                        pub_str = format_month_year(raw_pub) if raw_pub else "Not provided in metadata"
+                        pub_str = (
+                            format_month_year(raw_pub)
+                            if raw_pub
+                            else extract_date_from_url(src_url) or "Not provided in metadata"
+                        )
                         context_lines.append(
                             f"Title: {res.get('title', 'Untitled')}\n"
-                            f"Source URL: {res.get('url')}\n"
+                            f"Source URL: {src_url}\n"
                             f"Published Date: {pub_str}\n"
                             f"Real Content/Date Info: {res.get('content')}"
                         )
@@ -626,7 +637,7 @@ async def on_message(message):
                             "This is **[True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**. Dated and published in [Date]. [One sentence summary of the verification].\n\n"
                             "[One sentence interesting context fact].\n\n"
                             "([Real Source URL])\n\n"
-                           "CRITICAL DATE RULE: Replace [date] with the actual publication month and year found in the context data (e.g. October, 2026. Look closely at URLs, content snippets, or article text for dates). If no explicit date is found in the text or URL, replace [date] with ‘recent registries’.\n"
+                           "CRITICAL DATE RULE: Replace [Date] with the 'Published Date:' value from the matching source in Context Data (e.g. December, 2026). Only if 'Published Date:' says 'Not provided in metadata' AND no date appears in the URL or snippet, replace [Date] with 'recent registries'.\n"
                             "CRITICAL LENGTH RULE: Keep both sentences brief and concise so they never get cut off.\n"
                             "VERDICT RULES:\n"
                              "- Use 'True', 'False', 'Partially True', or 'Misleading' when evaluating a factual claim.\n"
