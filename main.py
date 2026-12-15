@@ -250,6 +250,11 @@ async def handle_conversational_reply(
         "[1 to 2 short, clear sentences explaining your answer in a chill tone].\n\n"
         "[One sentence interesting context fact].\n\n"
         "([One full https:// URL from search results, or omit if none]). Don't include raw URLs unless using the **Verdict:** format.\n"
+        "VERDICT RULES:\n"
+         "- Use 'True', 'False', 'Partially True', or 'Misleading' when evaluating a factual claim.\n"
+         "- Use 'Open-Ended' when the user asks a broad (like 'what', 'which', 'who', 'how', 'why', 'when', or 'where') or asks for a definition, list, or explanation.\n"
+         "- Use 'Clownery' if the claim is satire, parody, or an obvious joke/meme.\n"
+         "- Use 'Subjective' if the claim can be interpreted as subjective. 'Unverified' if live search results do not confirm or refute the claim.\n"
   )
 
   tools = [{
