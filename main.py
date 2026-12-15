@@ -100,8 +100,12 @@ async def fetch_tavily_search(query: str) -> str:
                     # Flatten results into a neat context block for GLM to read
                     context_lines = []
                     for res in results:
+                        raw_pub = res.get("published_date") or ""
+                        pub_str = format_month_year(raw_pub) if raw_pub else "Not provided in metadata"
                         context_lines.append(
+                            f"Title: {res.get('title', 'Untitled')}\n"
                             f"Source URL: {res.get('url')}\n"
+                            f"Published Date: {pub_str}\n"
                             f"Real Content/Date Info: {res.get('content')}"
                         )
                     return "\n\n".join(context_lines)
