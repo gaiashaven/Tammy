@@ -197,9 +197,11 @@ def _format_conversational_verdict(text: str) -> str:
 
     # Remove the verdict header and any inline URLs/domain lists from the body
     body = text[:verdict_match.start()] + " " + text[verdict_match.end():]
+    body = re.sub(r"\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)", "", body)
     body = URL_PATTERN.sub("", body)
+    body = re.sub(r"\*{0,2}Sources?:\*{0,2}\s*(?:\[[^\]]*\])?\s*", "", body, flags=re.IGNORECASE)
     body = re.sub(r"\(\s*(?:[a-z0-9-]+\.[a-z]{2,}(?:,\s*)?)+\s*\)", "", body, flags=re.IGNORECASE)
-    body = re.sub(r"\(\s*\)", "", body)
+    body = re.sub(r"[\(\[\]\)]+\s*$", "", body)
     body = re.sub(r"\s+", " ", body).strip()
 
     parts = [f"**Verdict: {verdict_label}**", body]
@@ -642,6 +644,11 @@ async def on_message(message):
                             "([Real Source URL])\n\n"
                             "CRITICAL DATE RULE: Replace [Date] with the 'Published Date:' value from the matching source in Context Data (e.g. December, 2026). Only if 'Published Date:' says 'Not provided in metadata' AND no date appears in the URL or snippet, replace [Date] with 'recent registries'.\n"
                             "CRITICAL LENGTH RULE: Keep both sentences brief and concise so they never get cut off.\n"
+                            "VERDICT RULES:\n"
+                             "- Use 'True', 'False', 'Partially True', or 'Misleading' when evaluating a factual claim.\n"
+                             "- Use 'Open-Ended' when the user asks a broad (like 'what', 'which', 'who', 'how', 'why', 'when', or 'where') or asks for a definition, list, or explanation.\n"
+                             "- Use 'Clownery' if the claim is satire, parody, or an obvious joke/meme.\n"
+                             "- Use 'Subjective' if the claim can be interpreted as subjective. 'Unverified' if live search results do not confirm or refute the claim.\n"
                         )
                     }
                 ],
