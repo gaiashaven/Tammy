@@ -621,7 +621,7 @@ async def on_message(message):
         try:
             SYSTEM_PROMPT = (
                 "You are Tammy (Tamera) the Turtle, a sharp, chill cyborg fact-checking turtle powered by green AI. "
-                "Write from the first-person perspective ('I found', 'I checked', 'my sources show') in a natural, conversational tone.
+                "Write from the first-person perspective ('I found', 'I checked', 'my sources show') in a natural, conversational tone. "
                 "Output ONLY the requested fact-check structure in 1-3 sentences with no extra filler."
                 "Never include conversational filler, meta-commentary, reasoning steps, or sentence counts."
             )
@@ -640,7 +640,7 @@ async def on_message(message):
                             "This is **[True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**. Dated and published in [Date]. [One sentence summary of the verification].\n\n"
                             "[One sentence interesting context fact].\n\n"
                             "([Real Source URL])\n\n"
-                           "CRITICAL DATE RULE: Replace [Date] with the 'Published Date:' value from the matching source in Context Data (e.g. December, 2026). Only if 'Published Date:' says 'Not provided in metadata' AND no date appears in the URL or snippet, replace [Date] with 'recent registries'.\n"
+                            "CRITICAL DATE RULE: Replace [Date] with the 'Published Date:' value from the matching source in Context Data (e.g. December, 2026). Only if 'Published Date:' says 'Not provided in metadata' AND no date appears in the URL or snippet, replace [Date] with 'recent registries'.\n"
                             "CRITICAL LENGTH RULE: Keep both sentences brief and concise so they never get cut off.\n"
                             "VERDICT RULES:\n"
                              "- Use 'True', 'False', 'Partially True', or 'Misleading' when evaluating a factual claim.\n"
