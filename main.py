@@ -222,6 +222,7 @@ def clean_model_text(text: str) -> str:
     cleaned = re.sub(r"\(\s*\[[^\]]{1,8}\]\s*\)", "", cleaned)
     cleaned = re.sub(r"\s*\[\d+\]", "", cleaned)
     cleaned = LEAK_SPLIT_RE.split(cleaned)[0]
+    cleaned = re.sub(r"(?:^|\n)\s*\*{0,2}Topic:\*{0,2}[^\n]*", "", cleaned, flags=re.IGNORECASE)
     cleaned = cleaned.replace("—", ", ").replace("–", ", ")
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
     return _format_conversational_verdict(cleaned)
