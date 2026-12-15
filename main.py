@@ -248,7 +248,6 @@ async def handle_conversational_reply(
         "[1 to 2 short, clear sentences explaining your answer in a chill tone].\n\n"
         "[One sentence interesting context fact].\n\n"
         "([One full https:// URL from search results, or omit if none]). Don't include raw URLs unless using the **Verdict:** format.\n"
-        "VERDICT RULES: If the user asks an open-ended question (like 'what', 'which', 'who', 'how', 'why', 'when', or 'where') or asks for a definition/list rather than a true/false claim, ALWAYS use 'Open-Ended' as the verdict. Use 'Clownery' if the claim is satire, parody, or an obvious meme/joke. Don't wrap URLs in markdown brackets like [site.com](url).\n"
   )
 
   tools = [{
