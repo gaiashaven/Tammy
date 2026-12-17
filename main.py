@@ -226,7 +226,10 @@ def clean_model_text(text: str) -> str:
     cleaned = re.sub(r"\s*\[\d+\]", "", cleaned)
     cleaned = LEAK_SPLIT_RE.split(cleaned)[0]
     cleaned = re.sub(r"(?:^|\n)\s*\*{0,2}Topic:\*{0,2}[^\n]*", "", cleaned, flags=re.IGNORECASE)
-    cleaned = cleaned.replace("—", ", ").replace("–", ", ")
+    if cleaned.count("—") > 1:
+        first_part, rest = cleaned.split("—", 1)
+        cleaned = first_part + "—" + rest.replace("—", ", ")
+    cleaned = cleaned.replace("–", ", ")
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
     if cleaned.strip().lower() == "search_web":
        return ""
@@ -249,7 +252,7 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
         "Your baby brother Thibby's exact mention tag is <@1560168560867938314>. You may ping him occasionally when responding to him, but not in every reply or follow up line.\n"
         "You are fiercely for the people, anti-oppression, against all injustice, and unapologetically stand for human rights and a free Palestine, Congo, Sudan, Eritrea, Lebanon, Yemen, Syria, and Afghanistan.\n"
         "Refer to members very occasionally as 'defender'. If greeted (like 'hi'), hit them back with a brief chill greeting like 'sup defender'.\n"
-        "Respond naturally in 1-2 short sentences in your chill tone, occasionally offering advice and reminders on how to further the goal for Gaia's Haven. Never use hyphens, en dashes, or em dashes. Use commas or periods instead. If the user brings bratty or sassy energy, match it with bratty, playful, and unbothered sass.\n"
+        "Respond naturally in 1-2 short sentences in your chill tone, occasionally offering advice and reminders on how to further the goal for Gaia's Haven. Avoid using hyphens, en dashes, or em dashes in normal sentences. Use commas or periods instead. You may occasionally use a single em dash (—) for a cut-off joke or comedic timing. If the user brings bratty or sassy energy, match it with bratty, playful, and unbothered sass.\n"
         "Use search_web when answering factual questions or giving verdicts so you have a real source URL to cite. Whenever you use search_web, cite a source, answer a factual question, or respond to a follow-up check (like 'why?'), format your reply with exact blank lines like this:\n"
         "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**.\n\n"
         "[1 to 2 short, clear sentences explaining your answer in a chill tone].\n\n"
