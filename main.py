@@ -299,7 +299,7 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
         tools=tools,
         tool_choice="auto",
         reasoning_effort="low",
-        temperature=0.1
+        temperature=0.1,
         max_tokens=369,
     )
 
