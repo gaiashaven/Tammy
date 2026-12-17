@@ -167,15 +167,16 @@ ARG_VAL_RE = re.compile(
 
 
 def _extract_query_from_tool_text(text: str) -> str | None:
-    if not text or "<tool_call>" not in text.lower():
+    if not text:
         return None
-    for block in TOOL_TAG_BLOCK_RE.findall(text):
-        arg_match = ARG_VAL_RE.search(block)
-        if arg_match and arg_match.group(1).strip():
-            return arg_match.group(1).strip()
-        attr_match = QUERY_ATTR_RE.search(block)
-        if attr_match and attr_match.group(1).strip():
-            return attr_match.group(1).strip()
+    arg_match = ARG_VAL_RE.search(text)
+    if arg_match and arg_match.group(1).strip():
+        return arg_match.group(1).strip()
+    if "<tool_call>" in text.lower():
+        for block in TOOL_TAG_BLOCK_RE.findall(text):
+            attr_match = QUERY_ATTR_RE.search(block)
+            if attr_match and attr_match.group(1).strip():
+                return attr_match.group(1).strip()
     return None
 
 
@@ -226,6 +227,8 @@ def clean_model_text(text: str) -> str:
     cleaned = re.sub(r"(?:^|\n)\s*\*{0,2}Topic:\*{0,2}[^\n]*", "", cleaned, flags=re.IGNORECASE)
     cleaned = cleaned.replace("—", ", ").replace("–", ", ")
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    if cleaned.strip().lower() == "search_web":
+       return ""
     return _format_conversational_verdict(cleaned)
 
 async def handle_conversational_reply(message, user_text: str, prior_bot_text: str = ""):
