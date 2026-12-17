@@ -206,6 +206,7 @@ def _format_conversational_verdict(text: str) -> str:
     body = re.sub(r"\n{3,}", "\n\n", body).strip()
     body = re.sub(r"\(\s*\)", "", body)
     body = re.sub(r"^\s*#{1,6}\s+", "", body, flags=re.MULTILINE)
+    body = re.sub(r"^\s*\([^)\n]+\)\s*", "", body).strip()
 
     parts = [f"**Verdict: {verdict_label}**", body]
     if url:
