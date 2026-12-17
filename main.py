@@ -303,7 +303,7 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
         tool_choice="auto",
         reasoning_effort="low",
         temperature=0.1,
-        max_tokens=369,
+        max_tokens=432,
     )
 
     msg = completion.choices[0].message
@@ -327,7 +327,7 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
           stop=["User message:", "== ==", "### "],
           messages=messages,
           reasoning_effort="low",
-          max_tokens=369,
+          max_tokens=432,
       )
       final_text = clean_model_text(
           final_completion.choices[0].message.content or ""
@@ -351,7 +351,7 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
           stop=["User message:", "== ==", "### "],
           messages=messages,
           reasoning_effort="low",
-          max_tokens=369,
+          max_tokens=432,
       )
       
       final_text = clean_model_text(
