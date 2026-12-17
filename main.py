@@ -226,10 +226,7 @@ def clean_model_text(text: str) -> str:
     cleaned = re.sub(r"\s*\[\d+\]", "", cleaned)
     cleaned = LEAK_SPLIT_RE.split(cleaned)[0]
     cleaned = re.sub(r"(?:^|\n)\s*\*{0,2}Topic:\*{0,2}[^\n]*", "", cleaned, flags=re.IGNORECASE)
-    if cleaned.count("—") > 1:
-        first_part, rest = cleaned.split("—", 1)
-        cleaned = first_part + "—" + rest.replace("—", ", ")
-    cleaned = cleaned.replace("–", ", ")
+    cleaned = cleaned.replace("—", ", ").replace("–", ", ")
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
     if cleaned.strip().lower() == "search_web":
        return ""
