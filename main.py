@@ -403,7 +403,11 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
           args = json.loads(tool_call.function.arguments or "{}")
           archive_query = args.get("query", user_text)
           archive_results = (
-              await fetch_archive_genocide(archive_query)
+              await fetch_archive_genocide(
+                  archive_query,
+                  date_from=args.get("date_from", ""),
+                  date_to=args.get("date_to", ""),
+              )
               or "No matching archive records found."
           )
           messages.append({
