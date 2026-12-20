@@ -128,8 +128,17 @@ ARCHIVE_API_BASE = "https://api.archivegenocide.com"
 
 async def fetch_archive_genocide(query: str, per_page: int = 5) -> str:
     """Queries Archive Genocide's read-only JSON API for matching clips and dates."""
-    url = f"{ARCHIVE_API_BASE}/v1/clips"
-    params = {"q": query, "per_page": per_page}
+    id_match = re.search(r"\bclip\s*#?(\d+)\b", query, re.IGNORECASE)
+    if id_match:
+        url = f"{ARCHIVE_API_BASE}/v1/clips/{id_match.group(1)}"
+        params = {}
+    else:
+        url = f"{ARCHIVE_API_BASE}/v1/clips"
+        params = {"q": query, "per_page": per_page}
+        if date_from:
+            params["from"] = date_from
+        if date_to:
+            params["to"] = date_to
 
     try:
         async with aiohttp.ClientSession() as session:
@@ -138,13 +147,17 @@ async def fetch_archive_genocide(query: str, per_page: int = 5) -> str:
                     return ""
                 data = await resp.json()
 
-        items = data.get("clips") or data.get("results") or data.get("data") or (data if isinstance(data, list) else [])
+        if id_match and isinstance(data, dict):
+            items = [data]
+        else:
+            items = data.get("clips") or data.get("results") or data.get("data") or (data if isinstance(data, list) else [])
         lines = []
         for item in items[:per_page]:
             if not isinstance(item, dict):
                 continue
             title = item.get("title") or item.get("caption") or "Untitled record"
-            src_url = item.get("url") or item.get("source_url") or item.get("link") or ""
+            clip_id = item.get("id")
+            src_url = (item.get("url") or item.get("source_url") or item.get("link") or (f"https://archivegenocide.com/clips/{clip_id}" if clip_id else ""))
             raw_date = item.get("date") or item.get("published_date") or ""
             location = item.get("location") or item.get("place") or ""
             pub_str = format_month_year(raw_date) if raw_date else "Not provided in metadata"
@@ -336,7 +349,15 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
                   "query": {
                       "type": "string",
                       "description": "Keywords or location to search in the archive.",
-                  }
+                  },
+                  "date_from": {
+                      "type": "string",
+                      "description": "Optional start date in YYYY-MM-DD format.",
+                  },
+                  "date_to": {
+                      "type": "string",
+                      "description": "Optional end date in YYYY-MM-DD format.",
+                  },
               },
               "required": ["query"],
           },
