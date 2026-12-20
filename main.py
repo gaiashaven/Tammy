@@ -236,6 +236,7 @@ def _format_conversational_verdict(text: str) -> str:
     body = text[:verdict_match.start()] + " " + text[verdict_match.end():]
     body = re.sub(r"\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)", "", body)
     body = URL_PATTERN.sub("", body)
+    body = re.sub(r"\(\s*\[?[^\)\]]*,\s*$", "", body).strip()
     body = re.sub(r"\*{0,2}Sources?:\*{0,2}\s*(?:\[[^\]]*\])?\s*", "", body, flags=re.IGNORECASE)
     body = re.sub(r"\(\s*(?:[a-z0-9-]+\.[a-z]{2,}(?:,\s*)?)+\s*\)", "", body, flags=re.IGNORECASE)
     body = re.sub(r"[\(\[\]\)]+\s*$", "", body)
