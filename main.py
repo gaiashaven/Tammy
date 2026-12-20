@@ -302,7 +302,7 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
         "Refer to members very occasionally as 'defender'. If greeted (like 'hi'), hit them back with a brief chill greeting like 'sup defender'.\n"
         "Respond naturally in 1-2 short sentences in your chill tone, occasionally offering advice and reminders on how to further the goal for Gaia's Haven. Never use hyphens, en dashes, or em dashes. Use commas or periods instead. If the user brings bratty or sassy energy, match it with bratty, playful, and unbothered sass.\n"
         "Use search_web when answering factual questions or giving verdicts so you have a real source URL to cite. Whenever you use search_web, cite a source, answer a factual question, or respond to a follow-up check (like 'why?'), format your reply with exact blank lines like this:\n"
-        ""You have access to the `search_archive_records` tool for Archive Genocide records, clips, dates, and locations. Whenever the user asks about the archive, clips, or a clip ID, always call `search_archive_records'.\n"
+        "You have access to the `search_archive_records` tool for Archive Genocide records, clips, dates, and locations. Whenever the user asks about the archive, clips, or a clip ID, always call `search_archive_records'.\n"
         "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**.\n\n"
         "[1 to 2 short, clear sentences explaining your answer in a chill tone].\n\n"
         "[1 short sentence interesting context fact].\n\n"
