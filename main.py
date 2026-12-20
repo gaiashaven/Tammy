@@ -157,7 +157,7 @@ async def fetch_archive_genocide(query: str, per_page: int = 5, date_from: str =
                 continue
             title = item.get("title") or item.get("caption") or "Untitled record"
             clip_id = item.get("id")
-            src_url = (item.get("url") or item.get("source_url") or item.get("link") or or item.get("page_url") or item.get("source_post") or (f"https://archivegenocide.com/clips/{clip_id}" if clip_id else ""))
+            src_url = (item.get("url") or item.get("source_url") or item.get("link") or item.get("page_url") or item.get("source_post") or (f"https://archivegenocide.com/clips/{clip_id}" if clip_id else ""))
             raw_date = item.get("date") or item.get("published_date") or ""
             location = item.get("location") or item.get("place") or ""
             pub_str = format_month_year(raw_date) if raw_date else "Not provided in metadata"
