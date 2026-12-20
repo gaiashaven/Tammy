@@ -123,6 +123,43 @@ async def fetch_tavily_search(query: str) -> str:
         print(f"Tavily connection error: {e}")
     return ""
 
+ARCHIVE_API_BASE = "https://api.archivegenocide.com"
+
+
+async def fetch_archive_genocide(query: str, per_page: int = 5) -> str:
+    """Queries Archive Genocide's read-only JSON API for matching clips and dates."""
+    url = f"{ARCHIVE_API_BASE}/v1/clips"
+    params = {"q": query, "per_page": per_page}
+
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=10)) as resp:
+                if resp.status != 200:
+                    return ""
+                data = await resp.json()
+
+        items = data.get("clips") or data.get("results") or data.get("data") or (data if isinstance(data, list) else [])
+        lines = []
+        for item in items[:per_page]:
+            if not isinstance(item, dict):
+                continue
+            title = item.get("title") or item.get("caption") or "Untitled record"
+            src_url = item.get("url") or item.get("source_url") or item.get("link") or ""
+            raw_date = item.get("date") or item.get("published_date") or ""
+            location = item.get("location") or item.get("place") or ""
+            pub_str = format_month_year(raw_date) if raw_date else "Not provided in metadata"
+            lines.append(
+                f"Title: {title}\n"
+                f"Source URL: {src_url}\n"
+                f"Published Date: {pub_str}\n"
+                f"Location: {location}\n"
+                f"Content: {item.get('caption') or item.get('description') or ''}"
+            )
+        return "\n\n".join(lines)
+    except Exception as e:
+        print(f"Archive Genocide API error: {e}")
+        return ""
+
 @bot.tree.command(name="history", description="Show recent fact-checks")
 @app_commands.describe(limit="Number of entries to show (1-10)")
 async def history(interaction: discord.Interaction, limit: int = 5):
@@ -283,6 +320,28 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
       },
   }]
 
+  {
+      "type": "function",
+      "function": {
+          "name": "search_archive_records",
+          "description": (
+              "Search Archive Genocide's read-only API for documented clips, "
+              "dates, locations, and source links related to human rights and "
+              "conflict records."
+          ),
+          "parameters": {
+              "type": "object",
+              "properties": {
+                  "query": {
+                      "type": "string",
+                      "description": "Keywords or location to search in the archive.",
+                  }
+              },
+              "required": ["query"],
+          },
+      },
+  },
+
   messages = [
       {"role": "system", "content": chat_prompt},
       {
@@ -317,6 +376,18 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
               "role": "tool",
               "tool_call_id": tool_call.id,
               "content": search_results,
+          })
+        elif tool_call.function.name == "search_archive_records":
+          args = json.loads(tool_call.function.arguments or "{}")
+          archive_query = args.get("query", user_text)
+          archive_results = (
+              await fetch_archive_genocide(archive_query)
+              or "No matching archive records found."
+          )
+          messages.append({
+              "role": "tool",
+              "tool_call_id": tool_call.id,
+              "content": archive_results,
           })
 
       final_completion = green_client.chat.completions.create(
@@ -627,6 +698,9 @@ async def on_message(message):
                 "Never include conversational filler, meta-commentary, reasoning steps, or sentence counts."
             )
             
+            tavily_context = await fetch_tavily_search(claim)
+            archive_context = await fetch_archive_genocide(claim)
+            
             completion = green_client.chat.completions.create(
                 model="glm-5.3", 
                 stop=["\nUser message:", "\n== ==", "== ==", "\n## "],
@@ -635,7 +709,7 @@ async def on_message(message):
                     {
                         "role": "user", 
                         "content": (
-                            f"Context Data:\n{google_context}{await fetch_tavily_search(claim)}\n\n"
+                            f"Context Data:\n{google_context}{tavily_context}\n\n{archive_context}\n\n"
                             f"Claim to verify: {claim}\n\n"
                             "Strictly follow this exact format and nothing else:\n"
                             "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**. Dated and published in [Date]. [One sentence summary of the verification].\n\n"
