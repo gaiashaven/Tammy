@@ -151,6 +151,10 @@ async def fetch_archive_genocide(query: str, per_page: int = 5, date_from: str =
             items = [data]
         else:
             items = data.get("clips") or data.get("results") or data.get("data") or (data if isinstance(data, list) else [])
+        print(
+            f"[ARCHIVE DEBUG] query={query!r} from={date_from!r} to={date_to!r} "
+            f"status={resp.status} count={len(items)}"
+        )
         lines = []
         for item in items[:per_page]:
             if not isinstance(item, dict):
@@ -244,7 +248,7 @@ def _format_conversational_verdict(text: str) -> str:
         return text
 
     verdict_label = verdict_match.group(1).strip()
-
+    
     # Remove the verdict header and any inline URLs/domain lists from the body
     body = text[:verdict_match.start()] + " " + text[verdict_match.end():]
     body = re.sub(r"\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)", "", body)
@@ -314,56 +318,54 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
          "- Use 'Subjective' if the claim can be interpreted as subjective. 'Unverified' if live search results do not confirm or refute the claim.\n"
   )
 
-  tools = [{
-      "type": "function",
-      "function": {
-          "name": "search_web",
-          "description": (
-              "Search the live web via Tavily for current facts, news, data,"
-              " and real-time information."
-          ),
-          "parameters": {
-              "type": "object",
-              "properties": {
-                  "query": {
-                      "type": "string",
-                      "description": "The search query to look up.",
-                  }
+  tools = [
+      {
+          "type": "function",
+          "function": {
+              "name": "search_web",
+              "description": (
+                  "Search the live web via Tavily for current facts, news, data, and real-time information."
+              ),
+              "parameters": {
+                  "type": "object",
+                  "properties": {
+                      "query": {
+                          "type": "string",
+                          "description": "The search query to look up.",
+                      }
+                  },
+                  "required": ["query"],
               },
-              "required": ["query"],
           },
       },
-  }]
-
-  {
-      "type": "function",
-      "function": {
-          "name": "search_archive_records",
-          "description": (
-              "Search Archive Genocide's read-only API for documented clips, "
-              "dates, locations, and source links related to human rights and "
-              "conflict records."
-          ),
-          "parameters": {
-              "type": "object",
-              "properties": {
-                  "query": {
-                      "type": "string",
-                      "description": "Keywords or location to search in the archive.",
+      {
+          "type": "function",
+          "function": {
+              "name": "search_archive_records",
+              "description": (
+                  "Search Archive Genocide's read-only API for documented clips, dates, locations, and source links related to human rights and conflict records."
+              ),
+              "parameters": {
+                  "type": "object",
+                  "properties": {
+                      "query": {
+                          "type": "string",
+                          "description": "Keywords or location to search in the archive.",
+                      },
+                      "date_from": {
+                          "type": "string",
+                          "description": "Optional start date in YYYY-MM-DD format.",
+                      },
+                      "date_to": {
+                          "type": "string",
+                          "description": "Optional end date in YYYY-MM-DD format.",
+                      },
                   },
-                  "date_from": {
-                      "type": "string",
-                      "description": "Optional start date in YYYY-MM-DD format.",
-                  },
-                  "date_to": {
-                      "type": "string",
-                      "description": "Optional end date in YYYY-MM-DD format.",
-                  },
+                  "required": ["query"],
               },
-              "required": ["query"],
           },
       },
-  },
+  ]
 
   messages = [
       {"role": "system", "content": chat_prompt},
@@ -526,8 +528,19 @@ def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = 
     color = VERDICT_COLORS.get(verdict.lower(), discord.Color.from_rgb(255, 215, 0))
     verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "☀️")
 
-    url_match = URL_PATTERN.search(raw_text)
-    source_url = url_match.group(0).rstrip(".,;:!?'\"") if url_match else None
+    all_urls = [
+        u.rstrip(".,;:!?'\"")
+        for u in URL_PATTERN.findall(raw_text)
+    ]
+    source_url = next(
+        (
+            u
+            for u in all_urls
+            if "api.archivegenocide.com" not in u.lower()
+            and "/v1/" not in u.lower()
+        ),
+        None,
+    )
 
     body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*<]+\*{0,2}\.?\s*(?:<a?:[^>]+>)?\s*", "", raw_text, flags=re.IGNORECASE,).strip()
     body = re.sub(r"\(\s*\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)\s*\)", "", body)
