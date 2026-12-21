@@ -126,8 +126,91 @@ async def fetch_tavily_search(query: str) -> str:
 
 EPSTEIN_DATA_BASE = "https://epsteinnetwork.org/data"
 
-async def fetch_epstein_records(query: str, date_str: str = "", doc_id: str = "") -> str:
-    """Queries static JSON shards from epsteinnetwork.org/data/."""
+async def _fetch_epstein_name_overview(session: aiohttp.ClientSession, query: str) -> str:
+    cleaned = re.sub(r"[^a-z0-9\s]", " ", (query or "").lower()).strip()
+    tokens = [t for t in cleaned.split() if len(t) >= 2]
+    if not tokens:
+        return ""
+
+    prefix = tokens[0][:2]
+    index_url = f"{EPSTEIN_DATA_BASE}/namesearch/{prefix}.json"
+    async with session.get(index_url) as resp:
+        if resp.status != 200:
+            return ""
+        entries = await resp.json()
+
+    # Handle either a list of dicts or a dict keyed by name/id
+    if isinstance(entries, dict):
+        entries = [
+            {"id": k, "name": v} if not isinstance(v, dict) else {"id": k, **v}
+            for k, v in entries.items()
+        ]
+    if not isinstance(entries, list):
+        return ""
+
+    matches = [
+        e for e in entries
+        if isinstance(e, dict)
+        and all(tok in str(e.get("name", "")).lower() for tok in tokens)
+    ][:3]
+
+    blocks = []
+    for m in matches:
+        raw_id = str(m.get("id", "")).strip()
+        clean_id = raw_id.removeprefix("nm:")
+        profile_block = ""
+        if len(clean_id) >= 2:
+            profile_url = f"{EPSTEIN_DATA_BASE}/names/{clean_id[:2]}/{clean_id}.json"
+            async with session.get(profile_url) as presp:
+                if presp.status == 200:
+                    profile = await presp.json()
+                    profile_block = f"\nProfile JSON: {json.dumps(profile)[:900]}"
+        blocks.append(
+            f"Name: {m.get('name')} (id={raw_id})\n"
+            f"Source: https://epsteinnetwork.org/names.html\n"
+            f"Summary only (do not cite a single PDF for broad name totals):{profile_block}"
+        )
+    return "\n\n".join(blocks)
+
+def _find_pdf_url(obj) -> str:
+    if isinstance(obj, str):
+        if obj.startswith("http") and (".pdf" in obj.lower() or "justice.gov/" in obj.lower()):
+            return obj
+        return ""
+    if isinstance(obj, dict):
+        for k in ("pdf_url", "official_pdf", "source_url", "url", "download_url"):
+            val = obj.get(k)
+            if isinstance(val, str) and val.startswith("http"):
+                return val
+        for v in obj.values():
+            found = _find_pdf_url(v)
+            if found:
+                return found
+    elif isinstance(obj, list):
+        for item in obj[:25]:
+            found = _find_pdf_url(item)
+            if found:
+                return found
+    return ""
+
+
+async def fetch_epstein_records(
+    query: str,
+    date_str: str = "",
+    doc_id: str = "",
+    mode: str = "auto",
+) -> str:
+    # Auto-detect EFTA / HOUSE_OVERSIGHT IDs in query if doc_id wasn't passed explicitly
+    if not doc_id:
+        id_match = re.search(r"\b(EFTA\d+|HOUSE_OVERSIGHT_\d+)\b", query or "", re.IGNORECASE)
+        if id_match:
+            doc_id = id_match.group(1).upper()
+
+    if not date_str:
+        date_match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", query or "")
+        if date_match:
+            date_str = date_match.group(1)
+
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
             if doc_id:
@@ -137,57 +220,29 @@ async def fetch_epstein_records(query: str, date_str: str = "", doc_id: str = ""
                     if resp.status != 200:
                         return ""
                     data = await resp.json()
+                pdf_url = _find_pdf_url(data)
                 return (
                     f"Doc ID: {doc_id}\n"
-                    f"Source: {url}\n"
+                    f"Source: {pdf_url or url}\n"
+                    f"Shard URL: {url}\n"
                     f"Data: {json.dumps(data)[:1200]}"
                 )
-                    
-            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_str or ""):
+
+            if mode != "name" and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_str or ""):
                 url = f"{EPSTEIN_DATA_BASE}/days/{date_str}.json"
                 async with session.get(url) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
-                        return (
-                             f"Date: {date_str}\n"
-                             f"Source: {url}\n"
-                             f"Records: {json.dumps(data)[:1200]}"
-                        )
+                    if resp.status != 200:
+                        return ""
+                    data = await resp.json()
+                pdf_url = _find_pdf_url(data)
+                return (
+                    f"Date: {date_str}\n"
+                    f"Source: {pdf_url or url}\n"
+                    f"Shard URL: {url}\n"
+                    f"Records: {json.dumps(data)[:1200]}"
+                )
 
-            cleaned = re.sub(r"[^a-z0-9\s]", " ", (query or "").lower()).strip()
-            tokens = [t for t in cleaned.split() if len(t) >= 2]
-            if not tokens:
-                return ""
-
-            prefix = tokens[0][:2]
-            index_url = f"{EPSTEIN_DATA_BASE}/namesearch/{prefix}.json"
-            async with session.get(index_url) as resp:
-                if resp.status != 200:
-                    return ""
-                entries = await resp.json()
-
-            if not isinstance(entries, list):
-                return ""
-
-            needle = " ".join(tokens)
-            matches = [
-                e for e in entries
-                if isinstance(e, dict) and needle in str(e.get("name", "")).lower()
-            ][:3]
-
-            out = []
-            for m in matches:
-                name_id = str(m.get("id", "")).strip()
-                if len(name_id) >= 2:
-                    profile_url = f"{EPSTEIN_DATA_BASE}/names/{name_id[:2]}/{name_id}.json"
-                    async with session.get(profile_url) as presp:
-                        profile = await presp.json() if presp.status == 200 else {}
-                    out.append(
-                        f"Name: {m.get('name')} (id={name_id})\n"
-                        f"Source: {profile_url}\n"
-                        f"Profile: {json.dumps(profile)[:900]}"
-                    )
-            return "\n\n".join(out)
+            return await _fetch_epstein_name_overview(session, query)
     except Exception as e:
         print(f"Epstein Records fetch error: {e}")
         return ""
@@ -461,6 +516,11 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
                           "type": "string",
                           "description": "Optional document ID to fetch directly.",
                       },
+                      "mode": {
+                          "type": "string",
+                          "enum": ["auto", "name", "date", "doc"],
+                          "description": "Lookup mode. Defaults to 'auto'.",
+                      },
                   },
                   "required": ["query"],
               },
@@ -520,12 +580,16 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
               "content": archive_results,
           })
         elif tool_call.function.name == "search_epstein_records":
-          args = json.loads(tool_call.function.arguments or "{}")
+          try:
+            args = json.loads(tool_call.function.arguments or "{}")
+          except json.JSONDecodeError:
+            args = {}
           epstein_results = (
               await fetch_epstein_records(
                   args.get("query", user_text),
                   date_str=args.get("date", ""),
                   doc_id=args.get("doc_id", ""),
+                  mode=args.get("mode", "auto"),
               )
               or "No matching records found."
           )
@@ -839,14 +903,27 @@ async def on_message(message):
                 "Never include conversational filler, meta-commentary, reasoning steps, or sentence counts."
             )
             
+            
             tavily_context = await fetch_tavily_search(claim)
             archive_context = await fetch_archive_genocide(claim)
+    
+            doc_match = re.search(r"\b(EFTA\d+|HOUSE_OVERSIGHT_\d+)\b", claim, re.IGNORECASE)
+            date_match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", claim)
+            should_check_epstein = bool(
+                doc_match
+                or date_match
+                or re.search(r"\b(epstein|maxwell|doc(?:ument)?\s*#?\w+)\b", claim, re.IGNORECASE)
+            )
             epstein_context = (
-                await fetch_epstein_records(claim)
-                if re.search(r"\b(epstein|maxwell|doc(?:ument)?\s*#?\w+)\b", claim, re.IGNORECASE)
+                await fetch_epstein_records(
+                    claim,
+                    date_str=date_match.group(1) if date_match else "",
+                    doc_id=doc_match.group(1).upper() if doc_match else "",
+                    mode="doc" if doc_match else ("date" if date_match else "auto"),
+                )
+                if should_check_epstein
                 else ""
             )
-            
             
             completion = green_client.chat.completions.create(
                 model="glm-5.3", 
