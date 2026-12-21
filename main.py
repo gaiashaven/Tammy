@@ -128,7 +128,7 @@ ARCHIVE_API_BASE = "https://api.archivegenocide.com"
 
 async def fetch_archive_genocide(query: str, per_page: int = 5, date_from: str = "", date_to: str = "") -> str:
     """Queries Archive Genocide's read-only JSON API for matching clips and dates."""
-    id_match = re.search(r"\bclip\s*#?(\d+)\b", query, re.IGNORECASE)
+    id_match = re.search(r"\bclip\s*#?(\d+)\b", query, re.IGNORECASE)
     if id_match:
         url = f"{ARCHIVE_API_BASE}/v1/clips/{id_match.group(1)}"
         params = {}
