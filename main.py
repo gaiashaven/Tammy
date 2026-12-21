@@ -141,16 +141,18 @@ async def fetch_epstein_records(query: str, date_str: str = "", doc_id: str = ""
                     f"Doc ID: {doc_id}\n"
                     f"Source: {url}\n"
                     f"Data: {json.dumps(data)[:1200]}"
-
+                )
+                    
             if re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_str or ""):
                 url = f"{EPSTEIN_DATA_BASE}/days/{date_str}.json"
                 async with session.get(url) as resp:
                     if resp.status == 200:
                         data = await resp.json()
-                         return (
+                        return (
                              f"Date: {date_str}\n"
                              f"Source: {url}\n"
                              f"Records: {json.dumps(data)[:1200]}"
+                        )
 
             cleaned = re.sub(r"[^a-z0-9\s]", " ", (query or "").lower()).strip()
             tokens = [t for t in cleaned.split() if len(t) >= 2]
@@ -182,7 +184,7 @@ async def fetch_epstein_records(query: str, date_str: str = "", doc_id: str = ""
                         profile = await presp.json() if presp.status == 200 else {}
                     out.append(
                         f"Name: {m.get('name')} (id={name_id})\n"
-                        f"Source: https://epsteinnetwork.org/\n"
+                        f"Source: {profile_url}\n"
                         f"Profile: {json.dumps(profile)[:900]}"
                     )
             return "\n\n".join(out)
