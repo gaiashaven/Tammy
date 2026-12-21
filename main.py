@@ -123,8 +123,69 @@ async def fetch_tavily_search(query: str) -> str:
         print(f"Tavily connection error: {e}")
     return ""
 
-ARCHIVE_API_BASE = "https://api.archivegenocide.com"
 
+EPSTEIN_DATA_BASE = "https://epsteinnetwork.org/data"
+
+async def fetch_epstein_records(query: str, date_str: str = "", doc_id: str = "") -> str:
+    """Queries static JSON shards from epsteinnetwork.org/data/."""
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
+            if doc_id:
+                tail = doc_id[-3:].lower()
+                url = f"{EPSTEIN_DATA_BASE}/docs/{tail}/{doc_id}.json"
+                async with session.get(url) as resp:
+                    if resp.status != 200:
+                        return ""
+                    data = await resp.json()
+                return f"Doc ID: {doc_id}\nData: {json.dumps(data)[:1200]}"
+
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_str or ""):
+                url = f"{EPSTEIN_DATA_BASE}/days/{date_str}.json"
+                async with session.get(url) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        return f"Date: {date_str}\nRecords: {json.dumps(data)[:1200]}"
+
+            cleaned = re.sub(r"[^a-z0-9\s]", " ", (query or "").lower()).strip()
+            tokens = [t for t in cleaned.split() if len(t) >= 2]
+            if not tokens:
+                return ""
+
+            prefix = tokens[0][:2]
+            index_url = f"{EPSTEIN_DATA_BASE}/namesearch/{prefix}.json"
+            async with session.get(index_url) as resp:
+                if resp.status != 200:
+                    return ""
+                entries = await resp.json()
+
+            if not isinstance(entries, list):
+                return ""
+
+            needle = " ".join(tokens)
+            matches = [
+                e for e in entries
+                if isinstance(e, dict) and needle in str(e.get("name", "")).lower()
+            ][:3]
+
+            out = []
+            for m in matches:
+                name_id = str(m.get("id", "")).strip()
+                if len(name_id) >= 2:
+                    profile_url = f"{EPSTEIN_DATA_BASE}/names/{name_id[:2]}/{name_id}.json"
+                    async with session.get(profile_url) as presp:
+                        profile = await presp.json() if presp.status == 200 else {}
+                    out.append(
+                        f"Name: {m.get('name')} (id={name_id})\n"
+                        f"Source: https://epsteinnetwork.org/\n"
+                        f"Profile: {json.dumps(profile)[:900]}"
+                    )
+            return "\n\n".join(out)
+    except Exception as e:
+        print(f"Epstein Records fetch error: {e}")
+        return ""
+
+
+ARCHIVE_API_BASE = "https://api.archivegenocide.com"
 
 async def fetch_archive_genocide(query: str, per_page: int = 5, date_from: str = "", date_to: str = "") -> str:
     """Queries Archive Genocide's read-only JSON API for matching clips and dates."""
@@ -231,7 +292,7 @@ def _extract_query_from_tool_text(text: str) -> str | None:
     return None
 
 
-ARCHIVE_API_HOST_RE = re.compile(r"https?://api\.archivegenocide\.com(?:/v1)?\b", re.IGNORECASE)
+ARCHIVE_API_HOST_RE = re.compile(r"https?://(?:api\.archivegenocide\.com|archivegenocide\.com/(?:api|docs)|epsteinnetwork\.org/data/)\b", re.IGNORECASE)
 
 def extract_best_source_url(text: str) -> str | None:
     urls = [u.rstrip(".,;:!?'\"") for u in URL_PATTERN.findall(text or "")]
@@ -311,7 +372,7 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
         "You are fiercely for the people, anti-oppression, against all injustice, and unapologetically stand for human rights and a free Palestine, Congo, Sudan, Eritrea, Lebanon, Yemen, Syria, and Afghanistan.\n"
         "Refer to members very occasionally as 'defender'. If greeted (like 'hi'), hit them back with a brief chill greeting like 'sup defender'.\n"
         "Respond naturally in 1-2 short sentences in your chill tone, occasionally offering advice and reminders on how to further the goal for Gaia's Haven. Never use hyphens, en dashes, or em dashes. Use commas or periods instead. If the user brings bratty or sassy energy, match it with bratty, playful, and unbothered sass.\n"
-        "Use search_web when answering factual questions or giving verdicts so you have a real source URL to cite. Use search_archive_records when answering questions or giving verdicts related to Palestine for Archive Genocide records, clips, dates, and locations. Whenever you use search_web or search_archive_records, cite a source, answer a factual question, or respond to a follow-up check (like 'why?'), format your reply with exact blank lines like this:\n"
+        "Use search_web when answering factual questions or giving verdicts so you have a real source URL to cite. Use search_archive_records when answering questions or giving verdicts related to Palestine for Archive Genocide records, clips, dates, and locations. Use search_epstein_records when answering questions related to the epstein files or queries related to it. When citing epsteinnetwork.org records, and cite the official PDF or epsteinnetwork.org instead of raw /data/ JSON URLs. Whenever you use search_web, search_archive_records, or search_epstein_records, cite a source, answer a factual question, or respond to a follow-up check (like 'why?'), format your reply with exact blank lines like this:\n"
         "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**.\n\n"
         "[1 to 2 short, clear sentences explaining your answer in a chill tone].\n\n"
         "[1 short sentence interesting context fact].\n\n"
@@ -322,7 +383,7 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
          "- Use 'Clownery' if the claim is satire, parody, or an obvious joke/meme.\n"
          "- Use 'Subjective' if the claim can be interpreted as subjective. 'Unverified' if live search results do not confirm or refute the claim.\n"
   )
-
+  
   tools = [
       {
           "type": "function",
@@ -364,6 +425,33 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
                       "date_to": {
                           "type": "string",
                           "description": "Optional end date in YYYY-MM-DD format.",
+                      },
+                  },
+                  "required": ["query"],
+              },
+          },
+      },
+      {
+          "type": "function",
+          "function": {
+              "name": "search_epstein_records",
+              "description": (
+                  "Search static JSON records from epsteinnetwork.org/data/ for names, dates, or document IDs in released U.S. government files."
+              ),
+              "parameters": {
+                  "type": "object",
+                  "properties": {
+                      "query": {
+                          "type": "string",
+                          "description": "Name or keywords to look up in the index.",
+                      },
+                      "date": {
+                          "type": "string",
+                          "description": "Optional exact date in YYYY-MM-DD format.",
+                      },
+                      "doc_id": {
+                          "type": "string",
+                          "description": "Optional document ID to fetch directly.",
                       },
                   },
                   "required": ["query"],
@@ -422,6 +510,21 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
               "role": "tool",
               "tool_call_id": tool_call.id,
               "content": archive_results,
+          })
+        elif tool_call.function.name == "search_epstein_records":
+          args = json.loads(tool_call.function.arguments or "{}")
+          epstein_results = (
+              await fetch_epstein_records(
+                  args.get("query", user_text),
+                  date_str=args.get("date", ""),
+                  doc_id=args.get("doc_id", ""),
+              )
+              or "No matching records found."
+          )
+          messages.append({
+              "role": "tool",
+              "tool_call_id": tool_call.id,
+              "content": epstein_results,
           })
 
       final_completion = green_client.chat.completions.create(
@@ -723,12 +826,19 @@ async def on_message(message):
             SYSTEM_PROMPT = (
                 "You are Tammy, a sharp, chill cyborg fact-checker. "
                 "Write from the first-person perspective ('I found', 'I checked', 'my sources show') in a natural tone. "
+                "When citing epsteinnetwork.org records, and cite the official PDF or epsteinnetwork.org instead of raw /data/ JSON URLs. When citing Archive Genocide records, prioritize the clip's page_url or source_post link and never cite api.archivegenocide.com/v1/ or API doc URLs."
                 "Output ONLY the requested fact-check structure with no extra filler."
                 "Never include conversational filler, meta-commentary, reasoning steps, or sentence counts."
             )
             
             tavily_context = await fetch_tavily_search(claim)
             archive_context = await fetch_archive_genocide(claim)
+            epstein_context = (
+                await fetch_epstein_records(claim)
+                if re.search(r"\b(epstein|maxwell|doc(?:ument)?\s*#?\w+)\b", claim, re.IGNORECASE)
+                else ""
+            )
+            
             
             completion = green_client.chat.completions.create(
                 model="glm-5.3", 
@@ -738,7 +848,7 @@ async def on_message(message):
                     {
                         "role": "user", 
                         "content": (
-                            f"Context Data:\n{google_context}{tavily_context}\n\n{archive_context}\n\n"
+                            f"Context Data:\n{google_context}{tavily_context}\n\n{archive_context}\n\n{epstein_context}\n\n"
                             f"Claim to verify: {claim}\n\n"
                             "Strictly follow this exact format and nothing else:\n"
                             "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**. Dated and published in [Date]. [One sentence summary of the verification].\n\n"
