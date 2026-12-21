@@ -548,7 +548,7 @@ def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = 
     
     if not clean_urls and "archive" in normalized_text.lower():
         clip_matches = re.findall(
-            r"\bclip\s*#?(\d{4,})|\((\d{4,})\)",
+            r"\bclip\s*#?(\d{4,7})\b|\((\d{4,7})\)",
             normalized_text,
             flags=re.IGNORECASE,
         )
