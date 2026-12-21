@@ -262,6 +262,7 @@ def _format_conversational_verdict(text: str) -> str:
     body = re.sub(r"\(\s*\)", "", body)
     body = re.sub(r"^\s*#{1,6}\s+", "", body, flags=re.MULTILINE)
     body = re.sub(r"^\s*\([^)\n]+\)\s*", "", body).strip()
+    body = re.sub(r":\s*(?=\n|$)", "", body)
 
     parts = [f"**Verdict: {verdict_label}**", body]
     if url:
@@ -528,31 +529,36 @@ def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = 
     color = VERDICT_COLORS.get(verdict.lower(), discord.Color.from_rgb(255, 215, 0))
     verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "<a:zcheck:1581484254020243542>")
 
-    all_urls = [
+    normalized_text = re.sub(
+        r"(?<!https?://)(?<!\S)((?:www\.)?archivegenocide\.com/v/[^\s)\]>]+)",
+        lambda m: f"https://{m.group(1).lstrip('www.')}",
+        raw_text,
+        flags=re.IGNORECASE,
+    )
+    
+    raw_urls = [
         u.rstrip(".,;:!?'\"")
         for u in URL_PATTERN.findall(raw_text)
     ]
-    source_url = next(
-        (
-            u
-            for u in all_urls
-            if "api.archivegenocide.com" not in u.lower()
-            and "/v1/" not in u.lower()
-        ),
-        None,
-    )
+    clean_urls = list(dict.fromkeys(
+        u for u in raw_urls
+        if "api.archivegenocide.com" not in u.lower()
+        and "/v1/" not in u.lower()
+    ))
 
-    body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*<]+\*{0,2}\.?\s*(?:<a?:[^>]+>)?\s*", "", raw_text, flags=re.IGNORECASE,).strip()
+    body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*<]+\*{0,2}\.?\s*(?:<a?:[^>]+>)?\s*", "", raw_text, flags=re.IGNORECASE).strip()
+    body = re.sub(r"`+", "", body)
     body = re.sub(r"\(\s*\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)\s*\)", "", body)
     body = re.sub(r"\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)", "", body)
     body = re.sub(r"\(\s*https?://[^)\s]+\s*\)", "", body)
     body = URL_PATTERN.sub("", body)
     body = re.sub(r"<a?:[a-zA-Z0-9_]+:\d+>\s*", "", body, flags=re.IGNORECASE)
-    body = re.sub(r"\*{0,2}Sources?:\*{0,2}\s*(?:\[[^\]]*\]|and|,|\s)*$", "", body, flags=re.IGNORECASE,).strip()
+    body = re.sub(r"(?:^|\n)\s*\*{0,2}(?:Topic|Sources?):\*{0,2}[^\n]*", "", body, flags=re.IGNORECASE)
+    body = re.sub(r":\s*(?=\n|$)", "", body)
     body = re.sub(r"\(\s*\)", "", body)
-    body = re.sub(r"[\(\[\]\)]+\s*$", "", body)
+    body = re.sub(r"[\(\[\]\)]+\s*$", "", body, flags=re.MULTILINE)
     body = re.sub(r"[ \t]+", " ", body)
-    body = re.sub(r"\n{3,}", "\n\n", body).strip()
+    body = re.sub(r"\n{2,}", "\n\n", body).strip()
     body = re.sub(r"^\.\s*", "", body).strip()
 
     header = f"## Verdict: {verdict} {verdict_emoji}\n\n" if verdict else ""
@@ -561,9 +567,18 @@ def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = 
     topic_line = f"\n\n**Topic:** {topic}" if topic else ""
 
     source_line = ""
-    if source_url:
-        source_label = format_source_label(source_url)
-        source_line = f"\n\n**Source:** [{source_label}]({source_url})"
+    if clean_urls:
+        labels = []
+        for u in clean_urls[:5]:
+            clip_match = re.search(r"/v/(\d+)\.html", u, re.IGNORECASE)
+            if clip_match and len(clean_urls) > 1:
+                label = f"Clip {clip_match.group(1)}"
+            elif clip_match:
+                label = f"Archive Genocide #{clip_match.group(1)}"
+            else:
+                label = format_source_label(u)
+            labels.append(f"[{label}]({u})")
+        source_line = f"\n\n**Source:** {', '.join(labels)}"
 
     full_description = f"{header}{body}{topic_line}{source_line}"[:4000]
 
