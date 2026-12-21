@@ -422,11 +422,11 @@ VERDICT_EMOJIS = {
 def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = "Tammy's Fact-Check",) -> discord.Embed:
     verdict_match = CONVERSATIONAL_VERDICT_RE.search(raw_text)
     raw_verdict = (
-        verdict_match.group(1).strip().rstrip(".") if verdict_match else "Verdict"
+        verdict_match.group(1).strip().rstrip(".") if verdict_match else "Archive Search"
     )
     verdict = raw_verdict.title()
     color = VERDICT_COLORS.get(verdict.lower(), discord.Color.from_rgb(255, 215, 0))
-    verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "☀️")
+    verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "<a:zcheck:1581484254020243542>")
 
     url_match = URL_PATTERN.search(raw_text)
     source_url = url_match.group(0).rstrip(".,;:!?'\"") if url_match else None
