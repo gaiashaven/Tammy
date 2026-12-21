@@ -545,6 +545,15 @@ def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = 
         if "api.archivegenocide.com" not in u.lower()
         and "/v1/" not in u.lower()
     ))
+    
+    if not clean_urls and "archive" in normalized_text.lower():
+        clip_matches = re.findall(
+            r"\bclip\s*#?(\d{4,})|\((\d{4,})\)",
+            normalized_text,
+            flags=re.IGNORECASE,
+        )
+        ids = list(dict.fromkeys(a or b for a, b in clip_matches if (a or b)))
+        clean_urls = [f"https://archivegenocide.com/v/{cid}.html" for cid in ids[:5]]
 
     body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*<]+\*{0,2}\.?\s*(?:<a?:[^>]+>)?\s*", "", raw_text, flags=re.IGNORECASE).strip()
     body = re.sub(r"`+", "", body)
@@ -553,7 +562,8 @@ def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = 
     body = re.sub(r"\(\s*https?://[^)\s]+\s*\)", "", body)
     body = URL_PATTERN.sub("", body)
     body = re.sub(r"<a?:[a-zA-Z0-9_]+:\d+>\s*", "", body, flags=re.IGNORECASE)
-    body = re.sub(r"(?:^|\n)\s*\*{0,2}(?:Topic|Sources?):\*{0,2}[^\n]*", "", body, flags=re.IGNORECASE)
+    body = re.sub(r"(?:^|\n)\s*\*{0,2}(?:Topic|Sources?|Source URL):\*{0,2}[^\n]*", "", body, flags=re.IGNORECASE)
+    body = re.sub(r"(?:^|\n)\s*Source URL\s*(?=\n|$)", "", body, flags=re.IGNORECASE)
     body = re.sub(r":\s*(?=\n|$)", "", body)
     body = re.sub(r"\(\s*\)", "", body)
     body = re.sub(r"[\(\[\]\)]+\s*$", "", body, flags=re.MULTILINE)
