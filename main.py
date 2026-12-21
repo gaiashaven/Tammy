@@ -152,14 +152,13 @@ async def fetch_archive_genocide(query: str, per_page: int = 5, date_from: str =
         else:
             items = data.get("clips") or data.get("results") or data.get("data") or (data if isinstance(data, list) else [])
 
-        items = data.get("clips") or data.get("results") or data.get("data") or (data if isinstance(data, list) else [])
         lines = []
         for item in items[:per_page]:
             if not isinstance(item, dict):
                 continue
             title = item.get("title") or item.get("caption") or "Untitled record"
             clip_id = item.get("id")
-            src_url = (item.get("url") or item.get("source_url") or item.get("link") or item.get("page_url") or item.get("source_post") or (f"https://archivegenocide.com/clips/{clip_id}" if clip_id else ""))
+            src_url = (item.get("page_url") or item.get("source_post") or item.get("url") or item.get("source_url") or item.get("link") or (f"https://archivegenocide.com/clips/{clip_id}" if clip_id else ""))
             raw_date = item.get("date") or item.get("published_date") or ""
             location = item.get("location") or item.get("place") or ""
             pub_str = format_month_year(raw_date) if raw_date else "Not provided in metadata"
@@ -232,35 +231,41 @@ def _extract_query_from_tool_text(text: str) -> str | None:
     return None
 
 
+ARCHIVE_API_HOST_RE = re.compile(r"https?://api\.archivegenocide\.com(?:/v1)?\b", re.IGNORECASE)
+
+def extract_best_source_url(text: str) -> str | None:
+    urls = [u.rstrip(".,;:!?'\"") for u in URL_PATTERN.findall(text or "")]
+    return next((u for u in urls if not ARCHIVE_API_HOST_RE.search(u)), None)
+
+def clean_verdict_body(text: str) -> str:
+    body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*<]+\*{0,2}\.?\s*(?:<a?:[^>]+>)?\s*", "", text or "", flags=re.IGNORECASE).strip()
+    body = re.sub(r"`+", "", body)
+    body = re.sub(r"\(\s*\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)\s*\)", "", body)
+    body = re.sub(r"\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)", "", body)
+    body = URL_PATTERN.sub("", body)
+    body = re.sub(r"<a?:[a-zA-Z0-9_]+:\d+>\s*", "", body, flags=re.IGNORECASE)
+    body = re.sub(r"\*{0,2}Sources?:\*{0,2}\s*(?:\[[^\]]*\]|and|,|\s)*$", "", body, flags=re.IGNORECASE).strip()
+    body = re.sub(r"(?m)^\s*(?:and|or)\s*$\n?", "", body, flags=re.IGNORECASE)
+    body = re.sub(r"\(\s*\)|\[\s*\]", "", body)
+    body = re.sub(r"[ \t]+", " ", body)
+    body = re.sub(r"\n{3,}", "\n\n", body).strip()
+    body = re.sub(r"(?:\n[\s.,;:!?'\"]+|\s*[.,;:]+)$", "", body).strip()
+    return body
+
+
 def _format_conversational_verdict(text: str) -> str:
     if "Verdict:" not in text:
         return text
 
     # Extract first full URL if present
-    url_match = URL_PATTERN.search(text)
-    url = url_match.group(0).rstrip(".,;:!?'\"") if url_match else None
-
+    url = extract_best_source_url(text)
     # Pull out the verdict label 
     verdict_match = re.search(r"\*{0,2}Verdict:\s*([^\n\.\*]+)\*{0,2}\.?", text)
     if not verdict_match:
         return text
 
     verdict_label = verdict_match.group(1).strip()
-
-    # Remove the verdict header and any inline URLs/domain lists from the body
-    body = text[:verdict_match.start()] + " " + text[verdict_match.end():]
-    body = re.sub(r"\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)", "", body)
-    body = URL_PATTERN.sub("", body)
-    body = re.sub(r"\*{0,2}Sources?:\*{0,2}\s*(?:\[[^\]]*\])?\s*", "", body, flags=re.IGNORECASE)
-    body = re.sub(r"\(\s*(?:[a-z0-9-]+\.[a-z]{2,}(?:,\s*)?)+\s*\)", "", body, flags=re.IGNORECASE)
-    body = re.sub(r"[\(\[\]\)]+\s*$", "", body)
-    body = re.sub(r"[ \t]+", " ", body)
-    body = re.sub(r"\n{3,}", "\n\n", body).strip()
-    body = re.sub(r"\n[\s.,;:!?'\"]+$", "", body).strip()
-    body = re.sub(r"\s*[.,;:]+$", "", body).strip()
-    body = re.sub(r"\(\s*\)", "", body)
-    body = re.sub(r"^\s*#{1,6}\s+", "", body, flags=re.MULTILINE)
-    body = re.sub(r"^\s*\([^)\n]+\)\s*", "", body).strip()
+    body = clean_verdict_body(text[:verdict_match.start()] + " " + text[verdict_match.end():])
 
     parts = [f"**Verdict: {verdict_label}**", body]
     if url:
@@ -530,24 +535,8 @@ def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = 
     color = VERDICT_COLORS.get(verdict.lower(), discord.Color.from_rgb(255, 215, 0))
     verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "<a:zcheck:1581484254020243542>")
 
-    url_match = URL_PATTERN.search(raw_text)
-    source_url = url_match.group(0).rstrip(".,;:!?'\"") if url_match else None
-
-    body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*<]+\*{0,2}\.?\s*(?:<a?:[^>]+>)?\s*", "", raw_text, flags=re.IGNORECASE,).strip()
-    body = re.sub(r"\(\s*\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)\s*\)", "", body)
-    body = re.sub(r"\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)", "", body)
-    body = re.sub(r"\(\s*https?://[^)\s]+\s*\)", "", body)
-    body = URL_PATTERN.sub("", body)
-    body = re.sub(r"<a?:[a-zA-Z0-9_]+:\d+>\s*", "", body, flags=re.IGNORECASE)
-    body = re.sub(r"\*{0,2}Sources?:\*{0,2}\s*(?:\[[^\]]*\]|and|,|\s)*$", "", body, flags=re.IGNORECASE,).strip()
-    body = re.sub(r"\(\s*\)", "", body)
-    body = re.sub(r"[\(\[\]\)]+\s*$", "", body)
-    body = re.sub(r"[ \t]+", " ", body)
-    body = re.sub(r"\n{3,}", "\n\n", body).strip()
-    body = re.sub(r"\n[\s.,;:!?'\"]+$", "", body).strip()
-    body = re.sub(r"\s*[.,;:]+$", "", body).strip()
-    body = re.sub(r"^\.\s*", "", body).strip()
-    body = re.sub(r"\(\s*\[?[^\)\]]*,\s*$", "", body).strip()
+    source_url = extract_best_source_url(raw_text)
+    body = clean_verdict_body(raw_text)
 
     header = f"## Verdict: {verdict} {verdict_emoji}\n\n" if verdict else ""
 
