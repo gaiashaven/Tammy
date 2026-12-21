@@ -137,14 +137,20 @@ async def fetch_epstein_records(query: str, date_str: str = "", doc_id: str = ""
                     if resp.status != 200:
                         return ""
                     data = await resp.json()
-                return f"Doc ID: {doc_id}\nData: {json.dumps(data)[:1200]}"
+                return (
+                    f"Doc ID: {doc_id}\n"
+                    f"Source: {url}\n"
+                    f"Data: {json.dumps(data)[:1200]}"
 
             if re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_str or ""):
                 url = f"{EPSTEIN_DATA_BASE}/days/{date_str}.json"
                 async with session.get(url) as resp:
                     if resp.status == 200:
                         data = await resp.json()
-                        return f"Date: {date_str}\nRecords: {json.dumps(data)[:1200]}"
+                         return (
+                             f"Date: {date_str}\n"
+                             f"Source: {url}\n"
+                             f"Records: {json.dumps(data)[:1200]}"
 
             cleaned = re.sub(r"[^a-z0-9\s]", " ", (query or "").lower()).strip()
             tokens = [t for t in cleaned.split() if len(t) >= 2]
@@ -292,7 +298,7 @@ def _extract_query_from_tool_text(text: str) -> str | None:
     return None
 
 
-ARCHIVE_API_HOST_RE = re.compile(r"https?://(?:api\.archivegenocide\.com|archivegenocide\.com/(?:api|docs)|epsteinnetwork\.org/data/)\b", re.IGNORECASE)
+ARCHIVE_API_HOST_RE = re.compile(r"https?://(?:api\.archivegenocide\.com|archivegenocide\.com/(?:api|docs)\b", re.IGNORECASE)
 
 def extract_best_source_url(text: str) -> str | None:
     urls = [u.rstrip(".,;:!?'\"") for u in URL_PATTERN.findall(text or "")]
@@ -351,6 +357,8 @@ def clean_model_text(text: str) -> str:
     if cleaned.strip().lower() == "search_web":
         return ""
     if "search_archive_records" in cleaned or "OrNullTool" in cleaned:
+        return ""
+    if ("search_archive_records" in cleaned or "search_epstein_records" in cleaned or "OrNullTool" in cleaned or "(tool results below" in cleaned):
         return ""
     return _format_conversational_verdict(cleaned)
 
