@@ -146,6 +146,11 @@ async def fetch_archive_genocide(query: str, per_page: int = 5, date_from: str =
                 if resp.status != 200:
                     return ""
                 data = await resp.json()
+                
+        if id_match and isinstance(data, dict):
+            items = [data]
+        else:
+            items = data.get("clips") or data.get("results") or data.get("data") or (data if isinstance(data, list) else [])
 
         items = data.get("clips") or data.get("results") or data.get("data") or (data if isinstance(data, list) else [])
         lines = []
@@ -153,6 +158,7 @@ async def fetch_archive_genocide(query: str, per_page: int = 5, date_from: str =
             if not isinstance(item, dict):
                 continue
             title = item.get("title") or item.get("caption") or "Untitled record"
+            clip_id = item.get("id")
             src_url = (item.get("url") or item.get("source_url") or item.get("link") or item.get("page_url") or item.get("source_post") or (f"https://archivegenocide.com/clips/{clip_id}" if clip_id else ""))
             raw_date = item.get("date") or item.get("published_date") or ""
             location = item.get("location") or item.get("place") or ""
@@ -396,8 +402,12 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
           args = json.loads(tool_call.function.arguments or "{}")
           archive_query = args.get("query", user_text)
           archive_results = (
-              await fetch_archive_genocide(archive_query)
-              or "No matching archive records found."
+               await fetch_archive_genocide(
+                   archive_query,
+                   date_from=args.get("date_from", ""),
+                   date_to=args.get("date_to", ""),
+               )
+               or "No matching archive records found."
           )
           messages.append({
               "role": "tool",
