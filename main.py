@@ -132,7 +132,7 @@ async def fetch_archive_genocide(query: str, per_page: int = 5, date_from: str =
     if id_match:
         url = f"{ARCHIVE_API_BASE}/v1/clips/{id_match.group(1)}"
         params = {}
-        else:
+    else:
         url = f"{ARCHIVE_API_BASE}/v1/clips"
         params = {"q": query, "per_page": per_page}
         if date_from:
