@@ -256,6 +256,8 @@ def _format_conversational_verdict(text: str) -> str:
     body = re.sub(r"[\(\[\]\)]+\s*$", "", body)
     body = re.sub(r"[ \t]+", " ", body)
     body = re.sub(r"\n{3,}", "\n\n", body).strip()
+    body = re.sub(r"\n[\s.,;:!?'\"]+$", "", body).strip()
+    body = re.sub(r"\s*[.,;:]+$", "", body).strip()
     body = re.sub(r"\(\s*\)", "", body)
     body = re.sub(r"^\s*#{1,6}\s+", "", body, flags=re.MULTILINE)
     body = re.sub(r"^\s*\([^)\n]+\)\s*", "", body).strip()
@@ -281,7 +283,9 @@ def clean_model_text(text: str) -> str:
     cleaned = cleaned.replace("—", ", ").replace("–", ", ")
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
     if cleaned.strip().lower() == "search_web":
-       return ""
+        return ""
+    if "search_archive_records" in cleaned or "OrNullTool" in cleaned:
+        return ""
     return _format_conversational_verdict(cleaned)
 
 async def handle_conversational_reply(message, user_text: str, prior_bot_text: str = ""):
@@ -490,6 +494,8 @@ def generate_topic_label(text_or_claim: str) -> str:
         )
         topic = (resp.choices[0].message.content or "").strip().strip("\"'`")
         topic = re.sub(r"</?(?:tool_call|think)[^>]*>", "", topic, flags=re.IGNORECASE).strip()
+        if len(topic.split()) > 6 or any(w in topic.lower() for w in ("i'm", "i am", "i don't", "glm", "sorry", "cannot")):
+            return "Archive Record"
         return topic[:80]
     except Exception:
         return ""
@@ -538,6 +544,8 @@ def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = 
     body = re.sub(r"[\(\[\]\)]+\s*$", "", body)
     body = re.sub(r"[ \t]+", " ", body)
     body = re.sub(r"\n{3,}", "\n\n", body).strip()
+    body = re.sub(r"\n[\s.,;:!?'\"]+$", "", body).strip()
+    body = re.sub(r"\s*[.,;:]+$", "", body).strip()
     body = re.sub(r"^\.\s*", "", body).strip()
     body = re.sub(r"\(\s*\[?[^\)\]]*,\s*$", "", body).strip()
 
