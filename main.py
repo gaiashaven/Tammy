@@ -522,11 +522,11 @@ VERDICT_EMOJIS = {
 def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = "Tammy's Fact-Check",) -> discord.Embed:
     verdict_match = CONVERSATIONAL_VERDICT_RE.search(raw_text)
     raw_verdict = (
-        verdict_match.group(1).strip().rstrip(".") if verdict_match else "Verdict"
+        verdict_match.group(1).strip().rstrip(".") if verdict_match else "Tammified"
     )
     verdict = raw_verdict.title()
     color = VERDICT_COLORS.get(verdict.lower(), discord.Color.from_rgb(255, 215, 0))
-    verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "☀️")
+    verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "<a:zcheck:1581484254020243542>")
 
     all_urls = [
         u.rstrip(".,;:!?'\"")
@@ -655,14 +655,20 @@ async def on_message(message):
               message, message.content, full_context
           )
         if reply and reply.strip():
-          if reply.lower().startswith("**verdict:") or reply.lower().startswith("verdict:"):
+          has_verdict = (
+              reply.lower().startswith("**verdict:")
+              or reply.lower().startswith("verdict:")
+          )
+          has_link = bool(URL_PATTERN.search(reply)) or "archivegenocide.com/v/" in reply.lower()
+
+          if has_verdict or has_link:
             embed = build_verdict_embed(
                 reply,
                 topic_text=replied_context or message.content,
                 author_name="Follow-Up Thread" if replied_to_tammy else "Tammy's Quick Check",
             )
             await message.channel.send(embed=embed)
-          else: 
+          else:
             await message.channel.send(reply[:1900])
 
     if triggered:
