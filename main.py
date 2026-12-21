@@ -249,7 +249,7 @@ def clean_verdict_body(text: str) -> str:
     body = re.sub(r"\(\s*\)|\[\s*\]", "", body)
     body = re.sub(r"[ \t]+", " ", body)
     body = re.sub(r"\n{3,}", "\n\n", body).strip()
-    body = re.sub(r"(?:\n[\s.,;:!?'\"]+|\s*[.,;:]+)$", "", body).strip()
+    body = re.sub(r"(?:\n[\s.,;:!?'\"]+|\s*[,;:]+)$", "", body).strip()
     return body
 
 
