@@ -308,53 +308,54 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
          "- Use 'Subjective' if the claim can be interpreted as subjective. 'Unverified' if live search results do not confirm or refute the claim.\n"
   )
 
-  tools = [{
-      "type": "function",
-      "function": {
-          "name": "search_web",
-          "description": (
-              "Search the live web via Tavily for current facts, news, data, and real-time information."
-          ),
-          "parameters": {
-              "type": "object",
-              "properties": {
-                  "query": {
-                      "type": "string",
-                      "description": "The search query to look up.",
-                  }
+  tools = [
+      {
+          "type": "function",
+          "function": {
+              "name": "search_web",
+              "description": (
+                  "Search the live web via Tavily for current facts, news, data, and real-time information."
+              ),
+              "parameters": {
+                  "type": "object",
+                  "properties": {
+                      "query": {
+                          "type": "string",
+                          "description": "The search query to look up.",
+                      }
+                  },
+                  "required": ["query"],
               },
-              "required": ["query"],
           },
       },
-  },
-  {
-      "type": "function",
-      "function": {
-          "name": "search_archive_records",
-          "description": (
-              "Search Archive Genocide's read-only API for documented clips, dates, locations, and source links related to human rights and conflict records."
-          ),
-          "parameters": {
-              "type": "object",
-              "properties": {
-                  "query": {
-                      "type": "string",
-                          "description": "Keywords or location to search in the archive.",
-                      },
-                      "date_from": {
-                          "type": "string",
-                          "description": "Optional start date in YYYY-MM-DD format.",
-                      },
-                      "date_to": {
-                          "type": "string",
-                          "description": "Optional end date in YYYY-MM-DD format.",
-                      },
-                  },
-                  "required": ["query"],
-              },
-          },
-      },
-  ]
+      {
+          "type": "function",
+          "function": {
+              "name": "search_archive_records",
+              "description": (
+                  "Search Archive Genocide's read-only API for documented clips, dates, locations, and source links related to human rights and conflict records."
+              ),
+              "parameters": {
+                  "type": "object",
+                  "properties": {
+                      "query": {
+                          "type": "string",
+                          "description": "Keywords or location to search in the archive.",
+                      },
+                      "date_from": {
+                          "type": "string",
+                          "description": "Optional start date in YYYY-MM-DD format.",
+                      },
+                      "date_to": {
+                          "type": "string",
+                          "description": "Optional end date in YYYY-MM-DD format.",
+                      },
+                  },
+                  "required": ["query"],
+              },
+          },
+      },
+  ]
 
   messages = [
       {"role": "system", "content": chat_prompt},
