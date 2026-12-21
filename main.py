@@ -167,7 +167,7 @@ async def _fetch_epstein_name_overview(session: aiohttp.ClientSession, query: st
                     profile_block = f"\nProfile JSON: {json.dumps(profile)[:900]}"
         blocks.append(
             f"Name: {m.get('name')} (id={raw_id})\n"
-            f"Source: https://epsteinnetwork.org/names.html\n"
+            f"Source: https://epsteinnetwork.org/\n"
             f"Summary only (do not cite a single PDF for broad name totals):{profile_block}"
         )
     return "\n\n".join(blocks)
@@ -359,7 +359,18 @@ ARCHIVE_API_HOST_RE = re.compile(r"https?://(?:api\.archivegenocide\.com|archive
 
 def extract_best_source_url(text: str) -> str | None:
     urls = [u.rstrip(".,;:!?'\"") for u in URL_PATTERN.findall(text or "")]
-    return next((u for u in urls if not ARCHIVE_API_HOST_RE.search(u)), None)
+    filtered = [u for u in urls if not ARCHIVE_API_HOST_RE.search(u)]
+    pdf_or_file = next(
+        (
+            u
+            for u in filtered
+            if ".pdf" in u.lower()
+            or "justice.gov/" in u.lower()
+            or "media.whofundedgenocide" in u.lower()
+        ),
+        None,
+    )
+    return pdf_or_file or (filtered[0] if filtered else None)
 
 def clean_verdict_body(text: str) -> str:
     body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*<]+\*{0,2}\.?\s*(?:<a?:[^>]+>)?\s*", "", text or "", flags=re.IGNORECASE).strip()
@@ -435,7 +446,7 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
         "You are fiercely for the people, anti-oppression, against all injustice, and unapologetically stand for human rights and a free Palestine, Congo, Sudan, Eritrea, Lebanon, Yemen, Syria, and Afghanistan.\n"
         "Refer to members very occasionally as 'defender'. If greeted (like 'hi'), hit them back with a brief chill greeting like 'sup defender'.\n"
         "Respond naturally in 1-2 short sentences in your chill tone, occasionally offering advice and reminders on how to further the goal for Gaia's Haven. Never use hyphens, en dashes, or em dashes. Use commas or periods instead. If the user brings bratty or sassy energy, match it with bratty, playful, and unbothered sass.\n"
-        "Use search_web when answering factual questions or giving verdicts so you have a real source URL to cite. Use search_archive_records when answering questions or giving verdicts related to Palestine for Archive Genocide records, clips, dates, and locations. Use search_epstein_records when answering questions related to the epstein files or queries related to it. When citing epsteinnetwork.org records, cite the official PDF or epsteinnetwork.org instead of raw /data/ JSON URLs. Whenever you use search_web, search_archive_records, or search_epstein_records, cite a source, answer a factual question, or respond to a follow-up check (like 'why?'), format your reply with exact blank lines like this:\n"
+        "Use search_web when answering factual questions or giving verdicts so you have a real source URL to cite. Use search_archive_records when answering questions or giving verdicts related to Palestine for Archive Genocide records, clips, dates, and locations. Use search_epstein_records when answering questions related to the epstein files or queries related to it. When citing epsteinnetwork.org records, cite the official PDF URL if one is in the data, epsteinnetwork.org for broad name overviews, or the exact shard URL if no PDF URL is provided. Whenever you use search_web, search_archive_records, or search_epstein_records, cite a source, answer a factual question, or respond to a follow-up check (like 'why?'), format your reply with exact blank lines like this:\n"
         "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**.\n\n"
         "[1 to 2 short, clear sentences explaining your answer in a chill tone].\n\n"
         "[1 short sentence interesting context fact].\n\n"
@@ -898,7 +909,7 @@ async def on_message(message):
             SYSTEM_PROMPT = (
                 "You are Tammy, a sharp, chill cyborg fact-checker. "
                 "Write from the first-person perspective ('I found', 'I checked', 'my sources show') in a natural tone. "
-                "When citing epsteinnetwork.org records, cite the official PDF or epsteinnetwork.org instead of raw /data/ JSON URLs. When citing Archive Genocide records, prioritize the clip's page_url or source_post link and never cite api.archivegenocide.com/v1/ or API doc URLs."
+                "When citing epsteinnetwork.org records, cite the official PDF URL if one is in the data, epsteinnetwork.org for broad name overviews, or the exact shard URL if no PDF URL is provided. When citing Archive Genocide records, prioritize the clip's page_url or source_post link and never cite api.archivegenocide.com/v1/ or API doc URLs."
                 "Output ONLY the requested fact-check structure with no extra filler."
                 "Never include conversational filler, meta-commentary, reasoning steps, or sentence counts."
             )
