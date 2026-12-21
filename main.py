@@ -530,8 +530,8 @@ def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = 
     verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "<a:zcheck:1581484254020243542>")
 
     normalized_text = re.sub(
-        r"(?<!https?://)(?<!\S)((?:www\.)?archivegenocide\.com/v/[^\s)\]>]+)",
-        lambda m: f"https://{m.group(1).lstrip('www.')}",
+        r"(^|[\s(\[<])((?:www\.)?archivegenocide\.com/v/[^\s)\]>]+)",
+        lambda m: f"{m.group(1)}https://{m.group(2).removeprefix('www.')}",
         raw_text,
         flags=re.IGNORECASE,
     )
