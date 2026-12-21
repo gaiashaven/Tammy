@@ -123,60 +123,6 @@ async def fetch_tavily_search(query: str) -> str:
         print(f"Tavily connection error: {e}")
     return ""
 
-ARCHIVE_API_BASE = "https://api.archivegenocide.com"
-
-
-async def fetch_archive_genocide(query: str, per_page: int = 5, date_from: str = "", date_to: str = "") -> str:
-    """Queries Archive Genocide's read-only JSON API for matching clips and dates."""
-    id_match = re.search(r"\bclip\s*#?(\d+)\b", query, re.IGNORECASE)
-    if id_match:
-        url = f"{ARCHIVE_API_BASE}/v1/clips/{id_match.group(1)}"
-        params = {}
-    else:
-        url = f"{ARCHIVE_API_BASE}/v1/clips"
-        params = {"q": query, "per_page": per_page}
-        if date_from:
-            params["from"] = date_from
-        if date_to:
-            params["to"] = date_to
-
-    try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=10)) as resp:
-                if resp.status != 200:
-                    return ""
-                data = await resp.json()
-
-        if id_match and isinstance(data, dict):
-            items = [data]
-        else:
-            items = data.get("clips") or data.get("results") or data.get("data") or (data if isinstance(data, list) else [])
-        print(
-            f"[ARCHIVE DEBUG] query={query!r} from={date_from!r} to={date_to!r} "
-            f"status={resp.status} count={len(items)}"
-        )
-        lines = []
-        for item in items[:per_page]:
-            if not isinstance(item, dict):
-                continue
-            title = item.get("title") or item.get("caption") or "Untitled record"
-            clip_id = item.get("id")
-            src_url = (item.get("url") or item.get("source_url") or item.get("link") or item.get("page_url") or item.get("source_post") or (f"https://archivegenocide.com/clips/{clip_id}" if clip_id else ""))
-            raw_date = item.get("date") or item.get("published_date") or ""
-            location = item.get("location") or item.get("place") or ""
-            pub_str = format_month_year(raw_date) if raw_date else "Not provided in metadata"
-            lines.append(
-                f"Title: {title}\n"
-                f"Source URL: {src_url}\n"
-                f"Published Date: {pub_str}\n"
-                f"Location: {location}\n"
-                f"Content: {item.get('caption') or item.get('description') or ''}"
-            )
-        return "\n\n".join(lines)
-    except Exception as e:
-        print(f"Archive Genocide API error: {e}")
-        return ""
-
 @bot.tree.command(name="history", description="Show recent fact-checks")
 @app_commands.describe(limit="Number of entries to show (1-10)")
 async def history(interaction: discord.Interaction, limit: int = 5):
@@ -248,12 +194,11 @@ def _format_conversational_verdict(text: str) -> str:
         return text
 
     verdict_label = verdict_match.group(1).strip()
-    
+
     # Remove the verdict header and any inline URLs/domain lists from the body
     body = text[:verdict_match.start()] + " " + text[verdict_match.end():]
     body = re.sub(r"\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)", "", body)
     body = URL_PATTERN.sub("", body)
-    body = re.sub(r"\(\s*\[?[^\)\]]*,\s*$", "", body).strip()
     body = re.sub(r"\*{0,2}Sources?:\*{0,2}\s*(?:\[[^\]]*\])?\s*", "", body, flags=re.IGNORECASE)
     body = re.sub(r"\(\s*(?:[a-z0-9-]+\.[a-z]{2,}(?:,\s*)?)+\s*\)", "", body, flags=re.IGNORECASE)
     body = re.sub(r"[\(\[\]\)]+\s*$", "", body)
@@ -262,7 +207,6 @@ def _format_conversational_verdict(text: str) -> str:
     body = re.sub(r"\(\s*\)", "", body)
     body = re.sub(r"^\s*#{1,6}\s+", "", body, flags=re.MULTILINE)
     body = re.sub(r"^\s*\([^)\n]+\)\s*", "", body).strip()
-    body = re.sub(r":\s*(?=\n|$)", "", body)
 
     parts = [f"**Verdict: {verdict_label}**", body]
     if url:
@@ -307,7 +251,6 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
         "Refer to members very occasionally as 'defender'. If greeted (like 'hi'), hit them back with a brief chill greeting like 'sup defender'.\n"
         "Respond naturally in 1-2 short sentences in your chill tone, occasionally offering advice and reminders on how to further the goal for Gaia's Haven. Never use hyphens, en dashes, or em dashes. Use commas or periods instead. If the user brings bratty or sassy energy, match it with bratty, playful, and unbothered sass.\n"
         "Use search_web when answering factual questions or giving verdicts so you have a real source URL to cite. Whenever you use search_web, cite a source, answer a factual question, or respond to a follow-up check (like 'why?'), format your reply with exact blank lines like this:\n"
-        "You have access to the `search_archive_records` tool for Archive Genocide records, clips, dates, and locations. Whenever the user asks about the archive, clips, or a clip ID, always call `search_archive_records'.\n"
         "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**.\n\n"
         "[1 to 2 short, clear sentences explaining your answer in a chill tone].\n\n"
         "[1 short sentence interesting context fact].\n\n"
@@ -319,54 +262,26 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
          "- Use 'Subjective' if the claim can be interpreted as subjective. 'Unverified' if live search results do not confirm or refute the claim.\n"
   )
 
-  tools = [
-      {
-          "type": "function",
-          "function": {
-              "name": "search_web",
-              "description": (
-                  "Search the live web via Tavily for current facts, news, data, and real-time information."
-              ),
-              "parameters": {
-                  "type": "object",
-                  "properties": {
-                      "query": {
-                          "type": "string",
-                          "description": "The search query to look up.",
-                      }
-                  },
-                  "required": ["query"],
+  tools = [{
+      "type": "function",
+      "function": {
+          "name": "search_web",
+          "description": (
+              "Search the live web via Tavily for current facts, news, data,"
+              " and real-time information."
+          ),
+          "parameters": {
+              "type": "object",
+              "properties": {
+                  "query": {
+                      "type": "string",
+                      "description": "The search query to look up.",
+                  }
               },
+              "required": ["query"],
           },
       },
-      {
-          "type": "function",
-          "function": {
-              "name": "search_archive_records",
-              "description": (
-                  "Search Archive Genocide's read-only API for documented clips, dates, locations, and source links related to human rights and conflict records."
-              ),
-              "parameters": {
-                  "type": "object",
-                  "properties": {
-                      "query": {
-                          "type": "string",
-                          "description": "Keywords or location to search in the archive.",
-                      },
-                      "date_from": {
-                          "type": "string",
-                          "description": "Optional start date in YYYY-MM-DD format.",
-                      },
-                      "date_to": {
-                          "type": "string",
-                          "description": "Optional end date in YYYY-MM-DD format.",
-                      },
-                  },
-                  "required": ["query"],
-              },
-          },
-      },
-  ]
+  }]
 
   messages = [
       {"role": "system", "content": chat_prompt},
@@ -402,22 +317,6 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
               "role": "tool",
               "tool_call_id": tool_call.id,
               "content": search_results,
-          })
-        elif tool_call.function.name == "search_archive_records":
-          args = json.loads(tool_call.function.arguments or "{}")
-          archive_query = args.get("query", user_text)
-          archive_results = (
-              await fetch_archive_genocide(
-                  archive_query,
-                  date_from=args.get("date_from", ""),
-                  date_to=args.get("date_to", ""),
-              )
-              or "No matching archive records found."
-          )
-          messages.append({
-              "role": "tool",
-              "tool_call_id": tool_call.id,
-              "content": archive_results,
           })
 
       final_completion = green_client.chat.completions.create(
@@ -523,52 +422,26 @@ VERDICT_EMOJIS = {
 def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = "Tammy's Fact-Check",) -> discord.Embed:
     verdict_match = CONVERSATIONAL_VERDICT_RE.search(raw_text)
     raw_verdict = (
-        verdict_match.group(1).strip().rstrip(".") if verdict_match else "Archive Search"
+        verdict_match.group(1).strip().rstrip(".") if verdict_match else "Verdict"
     )
     verdict = raw_verdict.title()
     color = VERDICT_COLORS.get(verdict.lower(), discord.Color.from_rgb(255, 215, 0))
-    verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "<a:zcheck:1581484254020243542>")
+    verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "☀️")
 
-    normalized_text = re.sub(
-        r"(^|[\s(\[<])((?:www\.)?archivegenocide\.com/v/[^\s)\]>]+)",
-        lambda m: f"{m.group(1)}https://{m.group(2).removeprefix('www.')}",
-        raw_text,
-        flags=re.IGNORECASE,
-    )
-    
-    raw_urls = [
-        u.rstrip(".,;:!?'\"")
-        for u in URL_PATTERN.findall(raw_text)
-    ]
-    clean_urls = list(dict.fromkeys(
-        u for u in raw_urls
-        if "api.archivegenocide.com" not in u.lower()
-        and "/v1/" not in u.lower()
-    ))
-    
-    if not clean_urls and "archive" in normalized_text.lower():
-        clip_matches = re.findall(
-            r"\bclip\s*#?(\d{4,7})\b|\((\d{4,7})\)",
-            normalized_text,
-            flags=re.IGNORECASE,
-        )
-        ids = list(dict.fromkeys(a or b for a, b in clip_matches if (a or b)))
-        clean_urls = [f"https://archivegenocide.com/v/{cid}.html" for cid in ids[:5]]
+    url_match = URL_PATTERN.search(raw_text)
+    source_url = url_match.group(0).rstrip(".,;:!?'\"") if url_match else None
 
-    body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*<]+\*{0,2}\.?\s*(?:<a?:[^>]+>)?\s*", "", raw_text, flags=re.IGNORECASE).strip()
-    body = re.sub(r"`+", "", body)
+    body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*<]+\*{0,2}\.?\s*(?:<a?:[^>]+>)?\s*", "", raw_text, flags=re.IGNORECASE,).strip()
     body = re.sub(r"\(\s*\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)\s*\)", "", body)
     body = re.sub(r"\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)", "", body)
     body = re.sub(r"\(\s*https?://[^)\s]+\s*\)", "", body)
     body = URL_PATTERN.sub("", body)
     body = re.sub(r"<a?:[a-zA-Z0-9_]+:\d+>\s*", "", body, flags=re.IGNORECASE)
-    body = re.sub(r"(?:^|\n)\s*\*{0,2}(?:Topic|Sources?|Source URL):\*{0,2}[^\n]*", "", body, flags=re.IGNORECASE)
-    body = re.sub(r"(?:^|\n)\s*Source URL\s*(?=\n|$)", "", body, flags=re.IGNORECASE)
-    body = re.sub(r":\s*(?=\n|$)", "", body)
+    body = re.sub(r"\*{0,2}Sources?:\*{0,2}\s*(?:\[[^\]]*\]|and|,|\s)*$", "", body, flags=re.IGNORECASE,).strip()
     body = re.sub(r"\(\s*\)", "", body)
-    body = re.sub(r"[\(\[\]\)]+\s*$", "", body, flags=re.MULTILINE)
+    body = re.sub(r"[\(\[\]\)]+\s*$", "", body)
     body = re.sub(r"[ \t]+", " ", body)
-    body = re.sub(r"\n{2,}", "\n\n", body).strip()
+    body = re.sub(r"\n{3,}", "\n\n", body).strip()
     body = re.sub(r"^\.\s*", "", body).strip()
 
     header = f"## Verdict: {verdict} {verdict_emoji}\n\n" if verdict else ""
@@ -577,18 +450,9 @@ def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = 
     topic_line = f"\n\n**Topic:** {topic}" if topic else ""
 
     source_line = ""
-    if clean_urls:
-        labels = []
-        for u in clean_urls[:5]:
-            clip_match = re.search(r"/v/(\d+)\.html", u, re.IGNORECASE)
-            if clip_match and len(clean_urls) > 1:
-                label = f"Clip {clip_match.group(1)}"
-            elif clip_match:
-                label = f"Archive Genocide #{clip_match.group(1)}"
-            else:
-                label = format_source_label(u)
-            labels.append(f"[{label}]({u})")
-        source_line = f"\n\n**Source:** {', '.join(labels)}"
+    if source_url:
+        source_label = format_source_label(source_url)
+        source_line = f"\n\n**Source:** [{source_label}]({source_url})"
 
     full_description = f"{header}{body}{topic_line}{source_line}"[:4000]
 
@@ -680,20 +544,14 @@ async def on_message(message):
               message, message.content, full_context
           )
         if reply and reply.strip():
-          has_verdict = (
-              reply.lower().startswith("**verdict:")
-              or reply.lower().startswith("verdict:")
-          )
-          has_link = bool(URL_PATTERN.search(reply)) or "archivegenocide.com/v/" in reply.lower()
-
-          if has_verdict or has_link:
+          if reply.lower().startswith("**verdict:") or reply.lower().startswith("verdict:"):
             embed = build_verdict_embed(
                 reply,
                 topic_text=replied_context or message.content,
                 author_name="Follow-Up Thread" if replied_to_tammy else "Tammy's Quick Check",
             )
             await message.channel.send(embed=embed)
-          else:
+          else: 
             await message.channel.send(reply[:1900])
 
     if triggered:
@@ -769,9 +627,6 @@ async def on_message(message):
                 "Never include conversational filler, meta-commentary, reasoning steps, or sentence counts."
             )
             
-            tavily_context = await fetch_tavily_search(claim)
-            archive_context = await fetch_archive_genocide(claim)
-            
             completion = green_client.chat.completions.create(
                 model="glm-5.3", 
                 stop=["\nUser message:", "\n== ==", "== ==", "\n## "],
@@ -780,7 +635,7 @@ async def on_message(message):
                     {
                         "role": "user", 
                         "content": (
-                            f"Context Data:\n{google_context}{tavily_context}\n\n{archive_context}\n\n"
+                            f"Context Data:\n{google_context}{await fetch_tavily_search(claim)}\n\n"
                             f"Claim to verify: {claim}\n\n"
                             "Strictly follow this exact format and nothing else:\n"
                             "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**. Dated and published in [Date]. [One sentence summary of the verification].\n\n"
