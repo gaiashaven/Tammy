@@ -235,6 +235,21 @@ async def fetch_epstein_records(
                         return ""
                     data = await resp.json()
                 pdf_url = _find_pdf_url(data)
+                if not pdf_url and isinstance(data, dict):
+                    top_doc_id = next(
+                        (
+                            str(e.get("target", "")).removeprefix("doc:")
+                            for e in data.get("edges", [])
+                            if isinstance(e, dict) and str(e.get("target", "")).startswith("doc:")
+                        ),
+                        "",
+                    )
+                    if top_doc_id:
+                        doc_url = f"{EPSTEIN_DATA_BASE}/docs/{top_doc_id[-3:].lower()}/{top_doc_id}.json"
+                        async with session.get(doc_url) as dresp:
+                            if dresp.status == 200:
+                                pdf_url = _find_pdf_url(await dresp.json())
+                
                 return (
                     f"Date: {date_str}\n"
                     f"Source: {pdf_url or url}\n"
@@ -373,7 +388,7 @@ def extract_best_source_url(text: str) -> str | None:
     return pdf_or_file or (filtered[0] if filtered else None)
 
 def clean_verdict_body(text: str) -> str:
-    body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*<]+\*{0,2}\.?\s*(?:<a?:[^>]+>)?\s*", "", text or "", flags=re.IGNORECASE).strip()
+    body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*<]+\*{0,2}[:.]\.?\s*(?:<a?:[^>]+>)?[:.]\s*", "", text or "", flags=re.IGNORECASE).strip()
     body = re.sub(r"`+", "", body)
     body = re.sub(r"\(\s*\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)\s*\)", "", body)
     body = re.sub(r"\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)", "", body)
