@@ -248,7 +248,7 @@ async def fetch_epstein_records(
                         async with session.get(doc_url) as dresp:
                             if dresp.status == 200:
                                 doc_data = await dresp.json()
-                                 pdf_url = _find_pdf_url(await dresp.json())
+                                pdf_url = _find_pdf_url(await dresp.json())
                 fallback_source = pdf_url or "https://epsteinnetwork.org/"
                 return (
                     f"Date: {date_str}\n"
