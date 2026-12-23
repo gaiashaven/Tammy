@@ -393,13 +393,15 @@ def clean_verdict_body(text: str) -> str:
     body = re.sub(r"\(\s*\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)\s*\)", "", body)
     body = re.sub(r"\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)", "", body)
     body = URL_PATTERN.sub("", body)
+    body = re.sub(r"(?m)^[^\n]{0,60}:\s*(?:and|or|,|\s)*$", "", body, flags=re.IGNORECASE)
     body = re.sub(r"<a?:[a-zA-Z0-9_]+:\d+>\s*", "", body, flags=re.IGNORECASE)
     body = re.sub(r"\*{0,2}Sources?:\*{0,2}\s*(?:\[[^\]]*\]|and|,|\s)*$", "", body, flags=re.IGNORECASE).strip()
     body = re.sub(r"(?m)^\s*(?:and|or)\s*$\n?", "", body, flags=re.IGNORECASE)
     body = re.sub(r"\(\s*\)|\[\s*\]", "", body)
     body = re.sub(r"[ \t]+", " ", body)
     body = re.sub(r"\n{3,}", "\n\n", body).strip()
-    body = re.sub(r"(?:\n[\s.,;:!?'\"]+|\s*[,;:]+)$", "", body).strip()
+    body = re.sub(r"(?:\n[\s.,;:!?'\"]+|\s*(?:[,;:]|\band|\bor))+$", "", body, flags=re.IGNORECASE).strip()
+    
     return body
 
 
