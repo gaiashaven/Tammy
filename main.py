@@ -388,7 +388,7 @@ def extract_best_source_url(text: str) -> str | None:
     return pdf_or_file or (filtered[0] if filtered else None)
 
 def clean_verdict_body(text: str) -> str:
-    body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*<]+\*{0,2}[:.]\.?\s*(?:<a?:[^>]+>)?[:.]\s*", "", text or "", flags=re.IGNORECASE).strip()
+    body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*<]+\*{0,2}[:.]?\s*(?:<a?:[^>]+>)?[:.]?\s*", "", text or "", flags=re.IGNORECASE | re.MULTILINE).strip()
     body = re.sub(r"`+", "", body)
     body = re.sub(r"\(\s*\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)\s*\)", "", body)
     body = re.sub(r"\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)", "", body)
