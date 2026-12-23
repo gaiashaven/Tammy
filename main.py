@@ -247,12 +247,12 @@ async def fetch_epstein_records(
                         doc_url = f"{EPSTEIN_DATA_BASE}/docs/{top_doc_id[-3:].lower()}/{top_doc_id}.json"
                         async with session.get(doc_url) as dresp:
                             if dresp.status == 200:
-                                pdf_url = _find_pdf_url(await dresp.json())
-                
+                                doc_data = await dresp.json()
+                                 pdf_url = _find_pdf_url(await dresp.json())
+                fallback_source = pdf_url or "https://epsteinnetwork.org/"
                 return (
                     f"Date: {date_str}\n"
                     f"Source: {pdf_url or url}\n"
-                    f"Shard URL: {url}\n"
                     f"Records: {json.dumps(data)[:1200]}"
                 )
 
