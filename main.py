@@ -174,7 +174,7 @@ async def _fetch_epstein_name_overview(session: aiohttp.ClientSession, query: st
 
 def _find_pdf_url(obj) -> str:
     if isinstance(obj, str):
-        if obj.startswith("http") and (".pdf" in obj.lower() or "justice.gov/" in obj.lower()):
+        if obj.startswith("http") and (".pdf" in obj.lower() or "justice.gov/" in obj.lower())or "media.whofundedgenocide" in obj.lower():
             return obj
         return ""
     if isinstance(obj, dict):
@@ -224,7 +224,6 @@ async def fetch_epstein_records(
                 return (
                     f"Doc ID: {doc_id}\n"
                     f"Source: {pdf_url or url}\n"
-                    f"Shard URL: {url}\n"
                     f"Data: {json.dumps(data)[:1200]}"
                 )
 
