@@ -1131,9 +1131,13 @@ async def before_positive_news_loop():
 
 @bot.event
 async def on_ready():
-    print(f"Tammy the Turtle is awake!")
+    print("Tammy the Turtle is awake!")
     try:
         synced = await bot.tree.sync()
+        print(f"Synced {len(synced)} slash commands.")
+    except Exception as e:
+        print(f"Failed to sync commands: {e}")
+
     if GOODNEWS_CHANNEL_ID and not positive_news_loop.is_running():
         positive_news_loop.start()
     
