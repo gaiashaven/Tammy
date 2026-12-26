@@ -15,7 +15,7 @@ TAMMY_ID = 1557954041605132390
 THIBBY_ID = 1560168560867938314  
 GOODNEWS_CHANNEL_ID = 1566486054666633336
 EPSTEINFEED_CHANNEL_ID = 1586509911754285148
-DEFAULT_NEWS_THUMBNAIL = "https://cdn.discordapp.com/attachments/1565474585112092762/1586520619254685879/copy_A24164DD-14DD-4425-B8FE-308B2AFE83F4.jpg?ex=6b3199f7&is=6b304877&hm=531917fe7c85106a2947d25c42636e5f95fa31e80eb38809e153232f26fbad18&"
+DEFAULT_NEWS_THUMBNAIL = "https://cdn.discordapp.com/attachments/1565474585112092762/1586522760216055848/IMG_7182.jpg?ex=6b319bf6&is=6b304a76&hm=f4d2cdad5701d1d16ae90ad5988dc91efae482477619f332389409097faa5e4c&"
 
 # Set up intents
 intents = discord.Intents.default()
@@ -811,7 +811,7 @@ async def fetch_positive_news_with_image(query: str) -> dict | None:
         if not url:
             continue
         # Skip roundup/listicle pages that trigger giant Discord link unfurls
-        if re.search(r"\b(top\s+\d+|#\s*\d+|\d+\.\s+[A-Z])", f"{title} {content}"):
+        if re.search(r"\b(roundup|top\s+\d+|#\s*\d+|\d+\.\s+[A-Z])\b", f"{title} {content}", re.IGNORECASE):
             continue
         return {
             "title": title or "Good News Dispatch",
@@ -834,15 +834,19 @@ def _trim_to_sentence(text: str, limit: int = 220) -> str:
 
 def build_positive_news_embed(article: dict, tammy_note: str) -> tuple[discord.Embed, discord.ui.View]:
     raw_title = re.sub(r"\s+", " ", article.get("title") or "Good News Dispatch").strip()
-    clean_note = re.sub(r"#+\s*", "", tammy_note or "").strip()
-    if clean_note.lower().startswith(raw_title.lower()):
-        clean_note = clean_note[len(raw_title):].lstrip(" .:-")
+    base_title = re.split(r"\s+[-|–—]\s+", raw_title)[0].strip()
 
-    description = f"**{raw_title[:110]}**\n{_trim_to_sentence(clean_note, 220)}"
+    clean_note = re.sub(r"#+\s*", "", tammy_note or "").strip()
+    if base_title and clean_note.lower().startswith(base_title.lower()):
+        clean_note = clean_note[len(base_title):].lstrip(" .:-")
+
+    description = (
+        f"## Solarpunk Dispatch\n"
+        f"**{raw_title[:110]}**\n"
+        f"{_trim_to_sentence(clean_note, 220)}"
+    )
 
     embed = discord.Embed(
-        title="Solarpunk Dispatch",
-        url=article["url"],
         description=description[:400],
         color=discord.Color.from_rgb(18, 227, 32),
         timestamp=datetime.now(timezone.utc),
@@ -1117,7 +1121,7 @@ async def positive_news_loop():
         return
     embed, view = build_positive_news_embed(
         article,
-        f"Good news from the Haven radar, defender: {article['content'][:260]}",
+        f"__Good Haven News, Defender!__:\n\n {article['content'][:260]}",
     )
     try:
         await channel.send(embed=embed, view=view)
