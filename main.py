@@ -15,6 +15,7 @@ TAMMY_ID = 1557954041605132390
 THIBBY_ID = 1560168560867938314  
 GOODNEWS_CHANNEL_ID = 1566486054666633336
 EPSTEINFEED_CHANNEL_ID = 1586509911754285148
+DEFAULT_NEWS_THUMBNAIL = "https://cdn.discordapp.com/attachments/1565474585112092762/1586520619254685879/copy_A24164DD-14DD-4425-B8FE-308B2AFE83F4.jpg?ex=6b3199f7&is=6b304877&hm=531917fe7c85106a2947d25c42636e5f95fa31e80eb38809e153232f26fbad18&"
 
 # Set up intents
 intents = discord.Intents.default()
@@ -820,19 +821,37 @@ async def fetch_positive_news_with_image(query: str) -> dict | None:
         }
     return None
 
+def _trim_to_sentence(text: str, limit: int = 220) -> str:
+    cleaned = re.sub(r"\s+", " ", (text or "")).strip()
+    if len(cleaned) <= limit:
+        return cleaned
+    window = cleaned[:limit]
+    for punct in (". ", "! ", "? "):
+        idx = window.rfind(punct)
+        if idx >= 60:
+            return window[: idx + 1].strip()
+    return window.rstrip(" ,;:-") + "..."
+
 def build_positive_news_embed(article: dict, tammy_note: str) -> tuple[discord.Embed, discord.ui.View]:
+    raw_title = re.sub(r"\s+", " ", article.get("title") or "Good News Dispatch").strip()
     clean_note = re.sub(r"#+\s*", "", tammy_note or "").strip()
+    if clean_note.lower().startswith(raw_title.lower()):
+        clean_note = clean_note[len(raw_title):].lstrip(" .:-")
+
+    description = f"**{raw_title[:110]}**\n{_trim_to_sentence(clean_note, 220)}"
+
     embed = discord.Embed(
-        title=article["title"][:140],
+        title="Solarpunk Dispatch",
         url=article["url"],
-        description=clean_note[:240],
+        description=description[:400],
         color=discord.Color.from_rgb(18, 227, 32),
         timestamp=datetime.now(timezone.utc),
     )
-    embed.set_author(name="Tammy's Solarpunk Dispatch")
-    if article.get("image_url"):
-        embed.set_thumbnail(url=article["image_url"])
-    embed.set_footer(text="Gaia's Haven 🪷 • Good News")
+    embed.set_author(name="Tammy's Good News!")
+    thumb_url = article.get("image_url") or DEFAULT_NEWS_THUMBNAIL
+    if thumb_url:
+        embed.set_thumbnail(url=thumb_url)
+    embed.set_footer(text="Gaia's Haven 🪷")
 
     view = discord.ui.View(timeout=None)
     view.add_item(discord.ui.Button(label="View", url=article["url"]))
@@ -1100,11 +1119,11 @@ async def positive_news_loop():
         article,
         f"Good news from the Haven radar, defender: {article['content'][:260]}",
     )
-    try:
-        await channel.send(embed=embed, view=view)
-    except discord.HTTPException:
-        embed.set_image(url=None)
-        await channel.send(embed=embed, view=view)
+try:
+    await channel.send(embed=embed, view=view)
+except discord.HTTPException:
+    embed.set_thumbnail(url=DEFAULT_NEWS_THUMBNAIL)
+    await channel.send(embed=embed, view=view)
 
 @positive_news_loop.before_loop
 async def before_positive_news_loop():
@@ -1113,6 +1132,8 @@ async def before_positive_news_loop():
 @bot.event
 async def on_ready():
     print(f"Tammy the Turtle is awake!")
+    try:
+        synced = await bot.tree.sync()
     if GOODNEWS_CHANNEL_ID and not positive_news_loop.is_running():
         positive_news_loop.start()
     
