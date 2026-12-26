@@ -795,7 +795,7 @@ async def fetch_positive_news_with_image(query: str) -> dict | None:
         "search_depth": "basic",
         "topic": "news",
         "max_results": 5,
-        "include_images": True,
+        "include_images": False,  # don't pull unrelated pool photos
     }
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12)) as session:
         async with session.post("https://api.tavily.com/search", json=payload) as resp:
@@ -803,40 +803,35 @@ async def fetch_positive_news_with_image(query: str) -> dict | None:
                 return None
             data = await resp.json()
 
-    results = data.get("results") or []
-    top_images = [
-        img["url"] if isinstance(img, dict) else img
-        for img in (data.get("images") or [])
-    ]
-    for item in results:
-        url = item.get("url")
+    for item in (data.get("results") or []):
+        url = item.get("url") or ""
+        title = item.get("title") or ""
+        content = item.get("content") or ""
         if not url:
             continue
-        item_imgs = [
-            img["url"] if isinstance(img, dict) else img
-            for img in (item.get("images") or [])
-        ]
-        image_url = next((u for u in [*item_imgs, *top_images] if isinstance(u, str) and u.startswith("http")), None)
+        # Skip roundup/listicle pages that trigger giant Discord link unfurls
+        if re.search(r"\b(top\s+\d+|#\s*\d+|\d+\.\s+[A-Z])", f"{title} {content}"):
+            continue
         return {
-            "title": item.get("title") or "Good News Dispatch",
+            "title": title or "Good News Dispatch",
             "url": url,
-            "content": item.get("content") or "",
-            "image_url": image_url,
+            "content": re.sub(r"\s+", " ", content).strip(),
+            "image_url": None,
         }
     return None
 
-
 def build_positive_news_embed(article: dict, tammy_note: str) -> tuple[discord.Embed, discord.ui.View]:
+    clean_note = re.sub(r"#+\s*", "", tammy_note or "").strip()
     embed = discord.Embed(
-        title=article["title"][:256],
+        title=article["title"][:140],
         url=article["url"],
-        description=tammy_note[:4000],
+        description=clean_note[:240],
         color=discord.Color.from_rgb(18, 227, 32),
         timestamp=datetime.now(timezone.utc),
     )
     embed.set_author(name="Tammy's Solarpunk Dispatch")
     if article.get("image_url"):
-        embed.set_image(url=article["image_url"])
+        embed.set_thumbnail(url=article["image_url"])
     embed.set_footer(text="Gaia's Haven 🪷 • Good News")
 
     view = discord.ui.View(timeout=None)
