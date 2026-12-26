@@ -1119,11 +1119,11 @@ async def positive_news_loop():
         article,
         f"Good news from the Haven radar, defender: {article['content'][:260]}",
     )
-try:
-    await channel.send(embed=embed, view=view)
-except discord.HTTPException:
-    embed.set_thumbnail(url=DEFAULT_NEWS_THUMBNAIL)
-    await channel.send(embed=embed, view=view)
+    try:
+        await channel.send(embed=embed, view=view)
+    except discord.HTTPException:
+        embed.set_thumbnail(url=DEFAULT_NEWS_THUMBNAIL)
+        await channel.send(embed=embed, view=view)
 
 @positive_news_loop.before_loop
 async def before_positive_news_loop():
