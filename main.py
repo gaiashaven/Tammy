@@ -9,9 +9,12 @@ import urllib.parse
 import aiohttp
 from openai import OpenAI
 import json
+from discord.ext import tasks
 
 TAMMY_ID = 1557954041605132390
 THIBBY_ID = 1560168560867938314  
+GOODNEWS_CHANNEL_ID = 1566486054666633336
+EPSTEINFEED_CHANNEL_ID = 1586509911754285148
 
 # Set up intents
 intents = discord.Intents.default()
@@ -337,10 +340,27 @@ async def stats(interaction: discord.Interaction):
     reply = f"Total fact-checks: {total}\n{breakdown}\nUnique requesters (recent history): {requesters}"
     await interaction.response.send_message(reply[:MAX_REPLY_LENGTH], ephemeral=True)
 
+@bot.tree.command(name="happynews", description="Post a fresh solarpunk / good news dispatch now")
+@app_commands.describe(topic="Optional topic to search for (leave blank for general green/community good news)")
+async def happynews(interaction: discord.Interaction, topic: str = "renewable energy community breakthroughs good news"):
+    await interaction.response.defer(ephemeral=True)
+    channel = bot.get_channel(GOODNEWS_CHANNEL_ID) or await bot.fetch_channel(GOODNEWS_CHANNEL_ID)
+    article = await fetch_positive_news_with_image(topic)
+    if not article:
+        await interaction.followup.send("No good news found on that query, defender. Try another topic!", ephemeral=True)
+        return
 
-@bot.event
-async def on_ready():
-    print(f"Tammy the Turtle is awake!")
+    embed, view = build_positive_news_embed(
+        article,
+        f"Good news from the Haven radar, defender: {article['content'][:260]}",
+    )
+    try:
+        await channel.send(embed=embed, view=view)
+    except discord.HTTPException:
+        embed.set_image(url=None)
+        await channel.send(embed=embed, view=view)
+
+    await interaction.followup.send(f"Posted to {channel.mention}!", ephemeral=True)
 
 
 TOOL_TAG_BLOCK_RE = re.compile(
@@ -392,6 +412,7 @@ def clean_verdict_body(text: str) -> str:
     body = re.sub(r"\(\s*\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)\s*\)", "", body)
     body = re.sub(r"\[[^\]]*\]\(\s*https?://[^)\s]+\s*\)", "", body)
     body = URL_PATTERN.sub("", body)
+    body = re.sub(r"(?m)^\s*\(?/?[\w.-]+\.(?:pdf|html?|json|php)\)?\s*$", "", body, flags=re.IGNORECASE)
     body = re.sub(r"(?m)^[^\n]{0,60}:\s*(?:and|or|,|\s)*$", "", body, flags=re.IGNORECASE)
     body = re.sub(r"<a?:[a-zA-Z0-9_]+:\d+>\s*", "", body, flags=re.IGNORECASE)
     body = re.sub(r"\*{0,2}Sources?:\*{0,2}\s*(?:\[[^\]]*\]|and|,|\s)*$", "", body, flags=re.IGNORECASE).strip()
@@ -401,8 +422,7 @@ def clean_verdict_body(text: str) -> str:
     body = re.sub(r"\n{3,}", "\n\n", body).strip()
     body = re.sub(r"(?:\n[\s.,;:!?'\"]+|\s*(?:[,;:]|\band|\bor))+$", "", body, flags=re.IGNORECASE).strip()
     body = re.sub(r"[ \t]+([.,;:!?])", r"\1", body)
-    body = re.sub(r"(?m)^[ \t]*[.,;:!?]+[ \t]*\r?\n?", "", body)
-    body = re.sub(r"(?m)^[ \t]*[.,;:!?]+[ \t]*\r?\n?", "", body)
+    body = re.sub(r"(?m)^[ \t]*[.,;:!?()\[\]]+[ \t]*\r?\n?", "", body)
     return body
 
 
@@ -765,6 +785,65 @@ def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = 
     return embed
 
 
+async def fetch_positive_news_with_image(query: str) -> dict | None:
+    tavily_key = os.getenv("TAVILY_API_KEY")
+    if not tavily_key:
+        return None
+    payload = {
+        "api_key": tavily_key,
+        "query": query,
+        "search_depth": "basic",
+        "topic": "news",
+        "max_results": 5,
+        "include_images": True,
+    }
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12)) as session:
+        async with session.post("https://api.tavily.com/search", json=payload) as resp:
+            if resp.status != 200:
+                return None
+            data = await resp.json()
+
+    results = data.get("results") or []
+    top_images = [
+        img["url"] if isinstance(img, dict) else img
+        for img in (data.get("images") or [])
+    ]
+    for item in results:
+        url = item.get("url")
+        if not url:
+            continue
+        item_imgs = [
+            img["url"] if isinstance(img, dict) else img
+            for img in (item.get("images") or [])
+        ]
+        image_url = next((u for u in [*item_imgs, *top_images] if isinstance(u, str) and u.startswith("http")), None)
+        return {
+            "title": item.get("title") or "Good News Dispatch",
+            "url": url,
+            "content": item.get("content") or "",
+            "image_url": image_url,
+        }
+    return None
+
+
+def build_positive_news_embed(article: dict, tammy_note: str) -> tuple[discord.Embed, discord.ui.View]:
+    embed = discord.Embed(
+        title=article["title"][:256],
+        url=article["url"],
+        description=tammy_note[:4000],
+        color=discord.Color.from_rgb(18, 227, 32),
+        timestamp=datetime.now(timezone.utc),
+    )
+    embed.set_author(name="Tammy's Solarpunk Dispatch")
+    if article.get("image_url"):
+        embed.set_image(url=article["image_url"])
+    embed.set_footer(text="Gaia's Haven 🪷 • Good News")
+
+    view = discord.ui.View(timeout=None)
+    view.add_item(discord.ui.Button(label="View", url=article["url"]))
+    return embed, view
+
+
 @bot.event
 async def on_message(message):
     if message.author == bot.user:
@@ -1015,6 +1094,32 @@ async def on_message(message):
                 await message.channel.send(f"⚠️ Green AI error: {e}"[:1900])
 
     await bot.process_commands(message)
+    
+@tasks.loop(hours=24)  # <-- timing goes right here (hours / minutes / time=...)
+async def positive_news_loop():
+    channel = bot.get_channel(GOODNEWS_CHANNEL_ID) or await bot.fetch_channel(GOODNEWS_CHANNEL_ID)
+    article = await fetch_positive_news_with_image("renewable energy community breakthroughs good news")
+    if not article:
+        return
+    embed, view = build_positive_news_embed(
+        article,
+        f"Good news from the Haven radar, defender: {article['content'][:260]}",
+    )
+    try:
+        await channel.send(embed=embed, view=view)
+    except discord.HTTPException:
+        embed.set_image(url=None)
+        await channel.send(embed=embed, view=view)
+
+@positive_news_loop.before_loop
+async def before_positive_news_loop():
+    await bot.wait_until_ready()
+
+@bot.event
+async def on_ready():
+    print(f"Tammy the Turtle is awake!")
+    if GOODNEWS_CHANNEL_ID and not positive_news_loop.is_running():
+        positive_news_loop.start()
     
 # Run Railway's environment variable
 bot.run(os.getenv("DISCORD_TOKEN"))
