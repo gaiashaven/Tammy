@@ -833,7 +833,7 @@ async def summarize_positive_news(article: dict) -> str:
                     "role": "system",
                     "content": (
                         "You are Tammy the Turtle, a chill cyborg fact-checker for Gaia's Haven. "
-                        "Write one clear, complete sentence summarizing what this article means and why it is good. Refer to members as 'Defender'. "
+                        "Write a clear, complete one sentence summary in your chill tone. "
                         "No hyphens, no en/em dashes, no bullet points, no markdown headings, no trailing ellipsis."
                     ),
                 },
@@ -877,8 +877,7 @@ def build_positive_news_v2(article: dict, tammy_summary: str) -> discord.ui.Layo
     container.add_item(
         discord.ui.Section(
             discord.ui.TextDisplay(
-                f"## {raw_title[:200]}\n"
-                f"__News from the Haven, Defender!__ <a:zylw:1581484177189109820>"
+                f"## {raw_title[:200]} <a:zylw:1581484177189109820>\n"
             ),
             accessory=discord.ui.Thumbnail(thumb_url),
         )
@@ -897,6 +896,33 @@ def build_positive_news_v2(article: dict, tammy_summary: str) -> discord.ui.Layo
     container.add_item(discord.ui.TextDisplay("-# Gaia's Haven 🪷 • Good News"))
     view.add_item(container)
     return view
+
+def extract_v2_component_text(components) -> tuple[str, list[str]]:
+    texts: list[str] = []
+    urls: list[str] = []
+
+    def walk(items):
+        for comp in items or []:
+            # TextDisplay / Section / Container / ActionRow / Button vary slightly by discord.py version
+            content = getattr(comp, "content", None)
+            if isinstance(content, str) and content.strip():
+                texts.append(content.strip())
+
+            url = getattr(comp, "url", None)
+            if isinstance(url, str) and url.startswith("http"):
+                urls.append(url)
+
+            for attr in ("children", "components", "items"):
+                nested = getattr(comp, attr, None)
+                if nested:
+                    walk(nested)
+
+            accessory = getattr(comp, "accessory", None)
+            if accessory is not None:
+                walk([accessory])
+
+    walk(components)
+    return "\n".join(texts), list(dict.fromkeys(urls))
 
 
 @bot.event
@@ -946,6 +972,8 @@ async def on_message(message):
               if parts:
                 embed_texts.append("\n".join(parts))
 
+            v2_text, v2_urls = extract_v2_component_text(getattr(ref_msg, "components", None))
+            url_line = f"Links: {', '.join(v2_urls)}" if v2_urls else ""
             combined_ref = "\n".join(
                 [p for p in [ref_msg.content, *embed_texts] if p]
             ).strip()
