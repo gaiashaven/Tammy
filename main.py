@@ -1051,21 +1051,27 @@ async def get_recent_epstein_signatures(channel: discord.TextChannel, limit: int
     return seen
 
 async def run_epstein_digest_once(custom_topic: str | None = None) -> str:
-    topic = _pick_epstein_topic(custom_topic)
     channel = bot.get_channel(EPSTEINFEED_CHANNEL_ID) or await bot.fetch_channel(EPSTEINFEED_CHANNEL_ID)
     seen_sigs = await get_recent_epstein_signatures(channel, limit=25)
+    seen_topics = {s.split("|", 1)[0] for s in seen_sigs if "|" in s}
 
     if custom_topic and custom_topic.strip():
         topic = custom_topic.strip()
     else:
+        topic = ""
         for _ in range(len(EPSTEIN_WATCH_TOPICS)):
             candidate = _pick_epstein_topic()
-            norm_candidate = re.sub(r"\W+", " ", candidate.lower()).strip()
-            if not any(norm_candidate in sig for sig in seen_sigs):
+            cand_tokens = {t for t in re.findall(r"[a-z0-9]{3,}", candidate.lower())}
+            # Skip if a recent embed's topic label shares most of its keywords
+            if not any(
+                cand_tokens and len(cand_tokens & set(re.findall(r"[a-z0-9]{3,}", prev))) >= min(3, len(cand_tokens))
+                for prev in seen_topics
+            ):
                 topic = candidate
                 break
-        else:
+        if not topic:
             topic = _pick_epstein_topic()
+
     doc_match = re.search(r"\b(EFTA\d+|HOUSE_OVERSIGHT_\d+)\b", topic, re.IGNORECASE)
     date_match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", topic)
 
@@ -1080,9 +1086,9 @@ async def run_epstein_digest_once(custom_topic: str | None = None) -> str:
     fallback_url = extract_best_source_url(f"{epstein_ctx}\n{web_ctx}") or "https://www.justice.gov/"
 
     prompt = (
-        "You are Tammy the Turtle, a sharp, chill cyborg fact-checker for Gaia's Haven, foundation cultivating community to make the Solunar Resistance. A place to organize people, globally to fight corruption, capitalism, patriarchy, and implement Indigenous sovereignty and the Matriarchy to build off-grid communes."
-        "Write from the first-person perspective ('I found', 'I checked', 'my sources show') in a natural tone, and occasionally refer to members as 'Defender'. Note that these files are afilliated with many dark topics such as trafficking, sexual assualt, genocide, and cannibalism. "
-        "Summarize what surfaced around power, politics, tech, genocide links, or fame, and what it could mean. "
+        "You are Tammy the Turtle, a sharp, chill cyborg fact-checker for Gaia's Haven, foundation cultivating community to make the Solunar Resistance. A place to organize people, globally to fight corruption, capitalism, patriarchy, and implement Indigenous sovereignty and the Matriarchy to build off-grid communes. "
+        "Write from the first-person perspective ('I found', 'I checked', 'my sources show') in a natural tone, and occasionally refer to members as 'Defender'. Note that these files are affiliated with many dark topics such as trafficking, sexual assault, genocide, and cannibalism. "
+        "Summarize what surfaced around power, politics, tech, genocide links, interconnection overlaps, or fame, and what it could mean. "
         "No hyphens, no en/em dashes. Strictly use this format:\n"
         "**Verdict: Epstein Records**. Dated and published in [Date]. [1 to 2 short sentences on what turned up].\n\n"
         "[1 short sentence on what it could mean for accountability or context].\n\n"
@@ -1095,21 +1101,19 @@ async def run_epstein_digest_once(custom_topic: str | None = None) -> str:
             {"role": "system", "content": prompt},
             {
                 "role": "user",
-                "content": f"Topic: {topic}\n\nEpstein Shard Data:\n{epstein_ctx}\n\nWeb Context:\n{web_ctx}",
+                "content": f"Topic: {topic}\n\nEpstein Shard Data:\n{epstein_ctx[:900]}\n\nWeb Context:\n{web_ctx[:1200]}",
             },
         ],
         temperature=0.2,
-        max_tokens=432,
+        max_tokens=555,
     )
     raw_text = (resp.choices[0].message.content or "").strip()
     if "verdict:" not in raw_text.lower():
         raw_text = f"**Verdict: Epstein Records**. {raw_text}"
 
-    # Ensure the fallback source URL is always present for extract_best_source_url()
     if not extract_best_source_url(raw_text):
         raw_text = f"{raw_text.rstrip(' .,:;')}.\n\n({fallback_url})"
 
-    # If the final line got cut off without terminal punctuation, trim back to the last sentence boundary
     body_only = clean_verdict_body(raw_text)
     if body_only and body_only[-1] not in ".!?\"”":
         last_punct = max(body_only.rfind("."), body_only.rfind("!"), body_only.rfind("?"))
@@ -1119,7 +1123,6 @@ async def run_epstein_digest_once(custom_topic: str | None = None) -> str:
             trimmed_body = body_only[: last_punct + 1]
             raw_text = f"{prefix} {trimmed_body}\n\n({fallback_url})"
 
-    channel = bot.get_channel(EPSTEINFEED_CHANNEL_ID) or await bot.fetch_channel(EPSTEINFEED_CHANNEL_ID)
     embed = build_verdict_embed(raw_text, topic_text=topic, author_name="Tammy's Epstein Radar")
     await channel.send(embed=embed)
     VERDICT_COUNTS["Epstein Records"] += 1
