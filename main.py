@@ -768,9 +768,9 @@ VERDICT_COLORS = {
     "unverified": discord.Color.light_grey(),
     "subjective": discord.Color.gold(),
     "open-ended": discord.Color.from_rgb(135, 206, 250),
-    "clownery": discord.Color.pink(),}
+    "clownery": discord.Color.pink(),
     "epstein records": discord.Color.gold(),
-    "archive genocide": discord.Color.gold()
+    "archive genocide": discord.Color.gold()}
 
 VERDICT_EMOJIS = {
     "true": "<a:ztrue:1581855475614486670>",
