@@ -833,7 +833,7 @@ async def summarize_positive_news(article: dict) -> str:
                     "role": "system",
                     "content": (
                         "You are Tammy the Turtle, a chill cyborg fact-checker for Gaia's Haven. "
-                        "Write ONE clear, complete sentence summarizing why this article is good news. "
+                        "Write one clear, complete sentence summarizing what this article means and why it is good. Refer to members as 'Defender'. "
                         "No hyphens, no en/em dashes, no bullet points, no markdown headings, no trailing ellipsis."
                     ),
                 },
@@ -869,28 +869,32 @@ def build_positive_news_v2(article: dict, tammy_summary: str) -> discord.ui.Layo
     thumb_url = article.get("image_url") or DEFAULT_NEWS_THUMBNAIL
 
     view = discord.ui.LayoutView(timeout=None)
-    container = discord.ui.Container(accent_color=discord.Color.from_rgb(18, 227, 32))
+    container = discord.ui.Container(accent_color=discord.Color.from_rgb(255, 215, 0))
 
     container.add_item(discord.ui.TextDisplay("Tammy's Solarpunk Dispatch!"))
 
-    header_section = discord.ui.Section(
-        discord.ui.TextDisplay(
-            f"## {raw_title[:200]}\n"
-            f"News from the Haven, Defender! <a:zmario:1581510196222631977>\n\n"
-            f"{clean_summary}"
-        ),
-        accessory=discord.ui.Thumbnail(thumb_url),
-    )
-    container.add_item(header_section)
-
-    container.add_item(discord.ui.Separator())
+    # Top row: headline + intro on the left, Gaia's Haven logo on the right
     container.add_item(
-        discord.ui.ActionRow(
-            discord.ui.Button(label="View", url=article["url"])
+        discord.ui.Section(
+            discord.ui.TextDisplay(
+                f"## {raw_title[:200]}\n"
+                f"__News from the Haven, Defender!__ <a:zylw:1581484177189109820>"
+            ),
+            accessory=discord.ui.Thumbnail(thumb_url),
         )
     )
-    container.add_item(discord.ui.TextDisplay("-# Gaia's Haven 🪷 • Good News"))
 
+    container.add_item(discord.ui.Separator())
+
+    # Bottom row: summary on the left, View button docked on the right
+    container.add_item(
+        discord.ui.Section(
+            discord.ui.TextDisplay(clean_summary),
+            accessory=discord.ui.Button(label="View", url=article["url"]),
+        )
+    )
+
+    container.add_item(discord.ui.TextDisplay("-# Gaia's Haven 🪷 • Good News"))
     view.add_item(container)
     return view
 
@@ -1146,20 +1150,22 @@ async def on_message(message):
 
     await bot.process_commands(message)
     
-@tasks.loop(hours=24)  # <-- timing goes right here (hours / minutes / time=...)
+@tasks.loop(hours=24)
 async def positive_news_loop():
     channel = bot.get_channel(GOODNEWS_CHANNEL_ID) or await bot.fetch_channel(GOODNEWS_CHANNEL_ID)
     article = await fetch_positive_news_with_image("renewable energy community breakthroughs good news")
     if not article:
         return
+
     summary = await summarize_positive_news(article)
     view = build_positive_news_v2(article, summary)
-    await channel.send(view=view)
+
     try:
-        await channel.send(embed=embed, view=view)
+        await channel.send(view=view)
     except discord.HTTPException:
-        embed.set_thumbnail(url=DEFAULT_NEWS_THUMBNAIL)
-        await channel.send(embed=embed, view=view)
+        article_fallback = {**article, "image_url": DEFAULT_NEWS_THUMBNAIL}
+        retry_view = build_positive_news_v2(article_fallback, summary)
+        await channel.send(view=retry_view)
 
 @positive_news_loop.before_loop
 async def before_positive_news_loop():
