@@ -1029,6 +1029,26 @@ def _pick_epstein_topic(custom_topic: str | None = None) -> str:
     LAST_EPSTEIN_TOPIC_IDX = (LAST_EPSTEIN_TOPIC_IDX + 1) % len(EPSTEIN_WATCH_TOPICS)
     return EPSTEIN_WATCH_TOPICS[LAST_EPSTEIN_TOPIC_IDX]
 
+def _epstein_signature(topic: str, source_url: str, summary_text: str) -> str:
+    norm_topic = re.sub(r"\W+", " ", (topic or "").lower()).strip()
+    host = urllib.parse.urlparse(source_url or "").netloc.lower().removeprefix("www.")
+    body_snip = re.sub(r"[^a-z0-9]+", "", clean_verdict_body(summary_text).lower())[:140]
+    return f"{norm_topic}|{host}|{body_snip}"
+
+
+async def get_recent_epstein_signatures(channel: discord.TextChannel, limit: int = 25) -> set[str]:
+    seen: set[str] = set()
+    async for msg in channel.history(limit=limit):
+        if msg.author != bot.user:
+            continue
+        for emb in msg.embeds:
+            desc = emb.description or ""
+            topic_m = re.search(r"\*\*Topic:\*\*\s*([^\n]+)", desc)
+            topic = topic_m.group(1).strip() if topic_m else ""
+            link_m = re.search(r"\*\*Source:\*\*\s*\[[^\]]+\]\(([^)]+)\)", desc)
+            url = link_m.group(1).strip() if link_m else ""
+            seen.add(_epstein_signature(topic, url, desc))
+    return seen
 
 async def run_epstein_digest_once(custom_topic: str | None = None) -> str:
     topic = _pick_epstein_topic(custom_topic)
