@@ -1093,6 +1093,7 @@ async def run_epstein_digest_once(custom_topic: str | None = None) -> str:
         "**Verdict: Epstein Records**. Dated and published in [Date]. [1 to 2 short sentences on what turned up].\n\n"
         "[1 short sentence on what it could mean for accountability or context].\n\n"
         f"({fallback_url})"
+        "CRITICAL DATE RULE: Replace [Date] with the 'Published Date:' value from the matching source in Context Data (e.g. January, 2026). Only if 'Published Date:' says 'Not provided in metadata' AND no date appears in the URL or snippet, replace [Date] with 'recent registries'.\n"
     )
 
     resp = green_client.chat.completions.create(
@@ -1110,6 +1111,24 @@ async def run_epstein_digest_once(custom_topic: str | None = None) -> str:
     raw_text = (resp.choices[0].message.content or "").strip()
     if "verdict:" not in raw_text.lower():
         raw_text = f"**Verdict: Epstein Records**. {raw_text}"
+
+    # Extract best date hint from context if present, else fall back cleanly
+    date_match_ctx = re.search(
+        r"Published Date:\s*([^\n]+)",
+        f"{epstein_ctx}\n{web_ctx}",
+    )
+    fallback_date = (
+        date_match_ctx.group(1).strip()
+        if date_match_ctx and "not provided" not in date_match_ctx.group(1).lower()
+        else "recent registries"
+    )
+    raw_text = re.sub(r"\[Date\]", fallback_date, raw_text, flags=re.IGNORECASE)
+    raw_text = re.sub(
+        r"Dated and published in\s+Not provided in metadata\.?",
+        "Dated in recent registries.",
+        raw_text,
+        flags=re.IGNORECASE,
+    )
 
     if not extract_best_source_url(raw_text):
         raw_text = f"{raw_text.rstrip(' .,:;')}.\n\n({fallback_url})"
