@@ -17,6 +17,7 @@ THIBBY_ID = 1560168560867938314
 GOODNEWS_CHANNEL_ID = 1566486054666633336
 EPSTEINFEED_CHANNEL_ID = 1586509911754285148
 DEFAULT_NEWS_THUMBNAIL = "https://cdn.discordapp.com/attachments/1565474585112092762/1586533126807494676/IMG_7187.jpg?ex=6b31a59d&is=6b30541d&hm=abaff356cfbd4dc5b2a9caf7056a0bcda77f762f0209374d4a3744be5a276f4f&"
+LAST_NEWS_QUERY = ""
 GOOD_NEWS_QUERIES = [
     "renewable energy community breakthroughs good news",
     "ocean cleanup marine conservation positive news",
@@ -1235,7 +1236,14 @@ async def on_message(message):
                 await message.channel.send(f"⚠️ Green AI error: {e}"[:1900])
 
     await bot.process_commands(message)
-    
+
+
+def pick_next_news_query() -> str:
+    global LAST_NEWS_QUERY
+    choices = [q for q in GOOD_NEWS_QUERIES if q != LAST_NEWS_QUERY] or GOOD_NEWS_QUERIES
+    LAST_NEWS_QUERY = random.choice(choices)
+    year = datetime.now(timezone.utc).year
+    return f"{LAST_NEWS_QUERY} {year}"
     
 @tasks.loop(hours=24)
 async def positive_news_loop():
