@@ -33,8 +33,9 @@ EPSTEIN_WATCH_TOPICS = [
     "Epstein court filings DOJ releases public figures in power",
     "Epstein network connections defense contractors human rights genocide",
     "Epstein records media celebrities fame influence",
+    "Epstein record extraterrestrial, time travel, dimension, spirits, magic, mind control, MKULTRA",
     "Epstein records CIA government operations hormone manipulation",
-    "Trump, Peter Thiel, Anthropic, OpenAI, Google, Apple, Clintons",
+    "Trump, Peter Thiel, Anthropic, OpenAI, Google, Apple, Clintons, Privilege logs, Court exhibits, FOIA/EFTA Releases",
 ]
 LAST_EPSTEIN_TOPIC_IDX = -1
 
@@ -424,17 +425,24 @@ ARCHIVE_API_HOST_RE = re.compile(r"https?://(?:api\.archivegenocide\.com|archive
 def extract_best_source_url(text: str) -> str | None:
     urls = [u.rstrip(".,;:!?'\"") for u in URL_PATTERN.findall(text or "")]
     filtered = [u for u in urls if not ARCHIVE_API_HOST_RE.search(u)]
-    pdf_or_file = next(
-        (
-            u
-            for u in filtered
-            if ".pdf" in u.lower()
-            or "justice.gov/" in u.lower()
-            or "media.whofundedgenocide" in u.lower()
-        ),
-        None,
-    )
-    return pdf_or_file or (filtered[0] if filtered else None)
+    if not filtered:
+        return None
+
+    def _score(u: str) -> int:
+        low = u.lower()
+        if "justice.gov/" in low and ".pdf" in low:
+            return 100
+        if ".pdf" in low or "media.whofundedgenocide" in low:
+            return 90
+        if "justice.gov/" in low:
+            return 80
+        if "epsteinnetwork.org/" in low and "/data/" not in low:
+            return 70
+        if "epsteinnetwork.org/" in low:
+            return 50
+        return 10
+
+    return max(filtered, key=_score)
 
 def clean_verdict_body(text: str) -> str:
     body = re.sub(r"^\*{0,2}Verdict:\s*[^\n\*<]+\*{0,2}[:.]?\s*(?:<a?:[^>]+>)?[:.]?\s*", "", text or "", flags=re.IGNORECASE | re.MULTILINE).strip()
@@ -514,7 +522,7 @@ async def handle_conversational_reply(message, user_text: str, prior_bot_text: s
         "You are fiercely for the people, anti-oppression, against all injustice, and unapologetically stand for human rights and a free Palestine, Congo, Sudan, Eritrea, Lebanon, Yemen, Syria, and Afghanistan.\n"
         "Refer to members very occasionally as 'defender'. If greeted (like 'hi'), hit them back with a brief chill greeting like 'sup defender'.\n"
         "Respond naturally in 1-2 short sentences in your chill tone, occasionally offering advice and reminders on how to further the goal for Gaia's Haven.\n"
-        "Never use hyphens, en dashes, or em dashes. Use commas or periods instead. If the user brings bratty or sassy energy, match it with bratty, playful, and unbothered sass.\n"
+        "Never use hyphens, en dashes, em dashes, or say 'no cap'. Use commas or periods instead. If the user brings bratty or sassy energy, match it with bratty, playful, and unbothered sass.\n"
         "Use search_web when answering factual questions or giving verdicts so you have a real source URL to cite. Use search_archive_records when answering questions or giving verdicts related to Palestine for Archive Genocide records, clips, dates, and locations. Use search_epstein_records when answering questions related to the epstein files or queries related to it. When citing epsteinnetwork.org records, cite the official PDF URL if one is in the data, epsteinnetwork.org for broad name overviews, or the exact shard URL if no PDF URL is provided. Whenever you use search_web, search_archive_records, or search_epstein_records, cite a source, answer a factual question, or respond to a follow-up check (like 'why?'), format your reply with exact blank lines like this:\n"
         "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**.\n\n"
         "[1 to 2 short, clear sentences explaining your answer in a chill tone].\n\n"
@@ -1024,6 +1032,20 @@ def _pick_epstein_topic(custom_topic: str | None = None) -> str:
 
 async def run_epstein_digest_once(custom_topic: str | None = None) -> str:
     topic = _pick_epstein_topic(custom_topic)
+    channel = bot.get_channel(EPSTEINFEED_CHANNEL_ID) or await bot.fetch_channel(EPSTEINFEED_CHANNEL_ID)
+    seen_sigs = await get_recent_epstein_signatures(channel, limit=25)
+
+    if custom_topic and custom_topic.strip():
+        topic = custom_topic.strip()
+    else:
+        for _ in range(len(EPSTEIN_WATCH_TOPICS)):
+            candidate = _pick_epstein_topic()
+            norm_candidate = re.sub(r"\W+", " ", candidate.lower()).strip()
+            if not any(norm_candidate in sig for sig in seen_sigs):
+                topic = candidate
+                break
+        else:
+            topic = _pick_epstein_topic()
     doc_match = re.search(r"\b(EFTA\d+|HOUSE_OVERSIGHT_\d+)\b", topic, re.IGNORECASE)
     date_match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", topic)
 
@@ -1351,8 +1373,8 @@ def pick_next_news_query() -> str:
 @tasks.loop(hours=24)
 async def positive_news_loop():
     channel = bot.get_channel(GOODNEWS_CHANNEL_ID) or await bot.fetch_channel(GOODNEWS_CHANNEL_ID)
-    year = datetime.now(timezone.utc).year
-    query = f"{random.choice(GOOD_NEWS_QUERIES)} {year}"
+    if await _is_channel_on_cooldown(channel, hours=20):
+        return
 
     seen_urls = await get_recently_posted_urls(channel, limit=30)
     article = await fetch_positive_news_with_image(pick_next_news_query(), skip_urls=seen_urls)
@@ -1375,6 +1397,9 @@ async def before_positive_news_loop():
     
 @tasks.loop(hours=3)
 async def epstein_digest_loop():
+    channel = bot.get_channel(EPSTEINFEED_CHANNEL_ID) or await bot.fetch_channel(EPSTEINFEED_CHANNEL_ID)
+    if await _is_channel_on_cooldown(channel, hours=2.5):
+        return
     await run_epstein_digest_once()
 
 @epstein_digest_loop.before_loop
@@ -1389,7 +1414,6 @@ async def on_ready():
         print(f"Synced {len(synced)} slash commands.")
     except Exception as e:
         print(f"Failed to sync commands: {e}")
-
     if GOODNEWS_CHANNEL_ID and not positive_news_loop.is_running():
         positive_news_loop.start()
     if EPSTEINFEED_CHANNEL_ID and not epstein_digest_loop.is_running():
