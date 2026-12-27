@@ -760,6 +760,24 @@ def generate_topic_label(text_or_claim: str) -> str:
     except Exception:
         return ""
 
+raw_text = (resp.choices[0].message.content or "").strip()
+if "verdict:" not in raw_text.lower():
+    raw_text = f"**Verdict: Epstein Records**. {raw_text}"
+
+# Ensure the fallback source URL is always present for extract_best_source_url()
+if not extract_best_source_url(raw_text):
+    raw_text = f"{raw_text.rstrip(' .,:;')}.\n\n({fallback_url})"
+
+# If the final line got cut off without terminal punctuation, trim back to the last sentence boundary
+body_only = clean_verdict_body(raw_text)
+if body_only and body_only[-1] not in ".!?\"”":
+    last_punct = max(body_only.rfind("."), body_only.rfind("!"), body_only.rfind("?"))
+    if last_punct > 80:
+        verdict_match = CONVERSATIONAL_VERDICT_RE.search(raw_text)
+        prefix = verdict_match.group(0) if verdict_match else "**Verdict: Epstein Records**."
+        trimmed_body = body_only[: last_punct + 1]
+        raw_text = f"{prefix} {trimmed_body}\n\n({fallback_url})"
+
 VERDICT_COLORS = {
     "true": discord.Color.from_rgb(18, 227, 32),
     "false": discord.Color.red(),
@@ -1046,7 +1064,7 @@ async def run_epstein_digest_once(custom_topic: str | None = None) -> str:
             },
         ],
         temperature=0.2,
-        max_tokens=450,
+        max_tokens=555,
     )
     raw_text = (resp.choices[0].message.content or "").strip()
     if "verdict:" not in raw_text.lower():
