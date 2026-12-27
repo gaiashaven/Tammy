@@ -1370,6 +1370,15 @@ def pick_next_news_query() -> str:
     year = datetime.now(timezone.utc).year
     return f"{LAST_NEWS_QUERY} {year}"
     
+async def _is_channel_on_cooldown(channel: discord.TextChannel, hours: float) -> bool:
+    """Skip immediate posts on Railway redeploy if Tammy already posted recently."""
+    now = datetime.now(timezone.utc)
+    async for msg in channel.history(limit=5):
+        if msg.author == bot.user:
+            age_hours = (now - msg.created_at).total_seconds() / 3600
+            return age_hours < hours
+    return False
+    
 @tasks.loop(hours=24)
 async def positive_news_loop():
     channel = bot.get_channel(GOODNEWS_CHANNEL_ID) or await bot.fetch_channel(GOODNEWS_CHANNEL_ID)
