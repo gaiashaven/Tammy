@@ -10,12 +10,23 @@ import aiohttp
 from openai import OpenAI
 import json
 from discord.ext import tasks
+import random
 
 TAMMY_ID = 1557954041605132390
 THIBBY_ID = 1560168560867938314  
 GOODNEWS_CHANNEL_ID = 1566486054666633336
 EPSTEINFEED_CHANNEL_ID = 1586509911754285148
 DEFAULT_NEWS_THUMBNAIL = "https://cdn.discordapp.com/attachments/1565474585112092762/1586533126807494676/IMG_7187.jpg?ex=6b31a59d&is=6b30541d&hm=abaff356cfbd4dc5b2a9caf7056a0bcda77f762f0209374d4a3744be5a276f4f&"
+GOOD_NEWS_QUERIES = [
+    "renewable energy community breakthroughs good news",
+    "ocean cleanup marine conservation positive news",
+    "wildlife recovery endangered species good news",
+    "reforestation urban garden community climate win",
+    "solar wind battery storage innovation good news",
+    "green tech AI sustainable renewable positive news",
+    "sustainable agriculture soil restoration positive news",
+    "public transit bike infrastructure green city news",
+]
 
 # Set up intents
 intents = discord.Intents.default()
@@ -784,8 +795,22 @@ def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = 
     embed.set_footer(text="Gaia's Haven 🪷 • Green AI Verification")
     return embed
 
+async def get_recently_posted_urls(channel: discord.TextChannel, limit: int = 30) -> set[str]:
+    seen: set[str] = set()
+    async for msg in channel.history(limit=limit):
+        if msg.author != bot.user:
+            continue
+        # Pull URLs from Components V2 cards (View button)
+        _, v2_urls = extract_v2_component_text(getattr(msg, "components", None))
+        seen.update(v2_urls)
+        # Also catch any older classic embeds
+        for emb in msg.embeds:
+            if emb.url:
+                seen.add(emb.url)
+    return seen
 
 async def fetch_positive_news_with_image(query: str) -> dict | None:
+    skip_urls = skip_urls or set()
     tavily_key = os.getenv("TAVILY_API_KEY")
     if not tavily_key:
         return None
@@ -794,7 +819,9 @@ async def fetch_positive_news_with_image(query: str) -> dict | None:
         "query": query,
         "search_depth": "basic",
         "topic": "news",
-        "max_results": 5,
+        "time_range": "week",
+        "days": 7,
+        "max_results": 8,
         "include_images": False,  # don't pull unrelated pool photos
     }
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12)) as session:
@@ -805,6 +832,8 @@ async def fetch_positive_news_with_image(query: str) -> dict | None:
 
     for item in (data.get("results") or []):
         url = item.get("url") or ""
+        if not url or url in skip_urls:
+            continue
         title = item.get("title") or ""
         content = item.get("content") or ""
         if not url:
@@ -1207,10 +1236,15 @@ async def on_message(message):
 
     await bot.process_commands(message)
     
+    
 @tasks.loop(hours=24)
 async def positive_news_loop():
     channel = bot.get_channel(GOODNEWS_CHANNEL_ID) or await bot.fetch_channel(GOODNEWS_CHANNEL_ID)
-    article = await fetch_positive_news_with_image("renewable energy community breakthroughs good news")
+    year = datetime.now(timezone.utc).year
+    query = f"{random.choice(GOOD_NEWS_QUERIES)} {year}"
+
+    seen_urls = await get_recently_posted_urls(channel, limit=30)
+    article = await fetch_positive_news_with_image(pick_next_news_query(), skip_urls=seen_urls)
     if not article:
         return
 
