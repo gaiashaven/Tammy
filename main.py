@@ -889,36 +889,71 @@ def build_positive_news_v2(article: dict, tammy_summary: str) -> discord.ui.Layo
         )
     )
 
-    container.add_item(discord.ui.TextDisplay("-# Gaia's Haven 🪷 • Good News"))
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    container.add_item(
+        discord.ui.TextDisplay(f"-# Gaia's Haven 🪷 • <t:{now_ts}:t>")
+    )
     view.add_item(container)
     return view
 
 def extract_v2_component_text(components) -> tuple[str, list[str]]:
     texts: list[str] = []
     urls: list[str] = []
+    seen_texts: set[str] = set()
+    seen_urls: set[str] = set()
 
-    def walk(items):
+    def add_text(val):
+        if isinstance(val, str):
+            cleaned = val.strip()
+            if cleaned and cleaned not in seen_texts:
+                seen_texts.add(cleaned)
+                texts.append(cleaned)
+
+    def add_url(val):
+        if isinstance(val, str) and val.startswith(("http://", "https://")):
+            if val not in seen_urls:
+                seen_urls.add(val)
+                urls.append(val)
+
+    def walk_dict(node):
+        if isinstance(node, dict):
+            add_text(node.get("content"))
+            add_text(node.get("label"))
+            add_url(node.get("url"))
+            for key in ("components", "children", "items", "accessory"):
+                if key in node and node[key] is not None:
+                    walk_dict(node[key])
+        elif isinstance(node, list):
+            for item in node:
+                walk_dict(item)
+
+    def walk_obj(items):
         for comp in items or []:
-            # TextDisplay / Section / Container / ActionRow / Button vary slightly by discord.py version
-            content = getattr(comp, "content", None)
-            if isinstance(content, str) and content.strip():
-                texts.append(content.strip())
+            if comp is None:
+                continue
 
-            url = getattr(comp, "url", None)
-            if isinstance(url, str) and url.startswith("http"):
-                urls.append(url)
+            if hasattr(comp, "to_dict"):
+                try:
+                    walk_dict(comp.to_dict())
+                    continue
+                except Exception:
+                    pass
+
+            add_text(getattr(comp, "content", None))
+            add_text(getattr(comp, "label", None))
+            add_url(getattr(comp, "url", None))
 
             for attr in ("children", "components", "items"):
                 nested = getattr(comp, attr, None)
                 if nested:
-                    walk(nested)
+                    walk_obj(nested)
 
             accessory = getattr(comp, "accessory", None)
             if accessory is not None:
-                walk([accessory])
+                walk_obj([accessory])
 
-    walk(components)
-    return "\n".join(texts), list(dict.fromkeys(urls))
+    walk_obj(components)
+    return "\n".join(texts), urls
 
 
 @bot.event
