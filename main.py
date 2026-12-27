@@ -15,7 +15,7 @@ TAMMY_ID = 1557954041605132390
 THIBBY_ID = 1560168560867938314  
 GOODNEWS_CHANNEL_ID = 1566486054666633336
 EPSTEINFEED_CHANNEL_ID = 1586509911754285148
-DEFAULT_NEWS_THUMBNAIL = "https://cdn.discordapp.com/attachments/1565474585112092762/1586522760216055848/IMG_7182.jpg?ex=6b319bf6&is=6b304a76&hm=f4d2cdad5701d1d16ae90ad5988dc91efae482477619f332389409097faa5e4c&"
+DEFAULT_NEWS_THUMBNAIL = "https://cdn.discordapp.com/attachments/1565474585112092762/1586533126807494676/IMG_7187.jpg?ex=6b31a59d&is=6b30541d&hm=abaff356cfbd4dc5b2a9caf7056a0bcda77f762f0209374d4a3744be5a276f4f&"
 
 # Set up intents
 intents = discord.Intents.default()
@@ -351,14 +351,12 @@ async def happynews(interaction: discord.Interaction, topic: str = "renewable en
         await interaction.followup.send("No good news found on that query, defender. Try another topic!", ephemeral=True)
         return
 
-    embed, view = build_positive_news_embed(
-        article,
-        f"Good news from the Haven radar, defender: {article['content'][:260]}",
-    )
+    summary = await summarize_positive_news(article)
+    embed, view = build_positive_news_embed(article, summary)
     try:
         await channel.send(embed=embed, view=view)
     except discord.HTTPException:
-        embed.set_image(url=None)
+        embed.set_thumbnail(url=DEFAULT_NEWS_THUMBNAIL)
         await channel.send(embed=embed, view=view)
 
     await interaction.followup.send(f"Posted to {channel.mention}!", ephemeral=True)
@@ -821,41 +819,71 @@ async def fetch_positive_news_with_image(query: str) -> dict | None:
         }
     return None
 
-def _trim_to_sentence(text: str, limit: int = 220) -> str:
-    cleaned = re.sub(r"\s+", " ", (text or "")).strip()
-    if len(cleaned) <= limit:
-        return cleaned
-    window = cleaned[:limit]
-    for punct in (". ", "! ", "? "):
-        idx = window.rfind(punct)
-        if idx >= 60:
-            return window[: idx + 1].strip()
-    return window.rstrip(" ,;:-") + "..."
+async def summarize_positive_news(article: dict) -> str:
+    """Generate a single clean, non-truncated sentence in Tammy's chill voice."""
+    title = re.sub(r"\s+", " ", article.get("title") or "Good News Dispatch").strip()
+    content = re.sub(r"\s+", " ", article.get("content") or "").strip()
 
-def build_positive_news_embed(article: dict, tammy_note: str) -> tuple[discord.Embed, discord.ui.View]:
+    try:
+        resp = green_client.chat.completions.create(
+            model="glm-5.3",
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are Tammy the Turtle, a chill cyborg fact-checker for Gaia's Haven. "
+                        "Write ONE clear, complete sentence summarizing why this article is good news. "
+                        "No hyphens, no en/em dashes, no bullet points, no markdown headings, no trailing ellipsis."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": f"Headline: {title}\nSnippet: {content[:800]}",
+                },
+            ],
+            reasoning_effort="low",
+            temperature=0.2,
+            max_tokens=90,
+        )
+        summary = (resp.choices[0].message.content or "").strip().strip("\"'")
+        summary = re.sub(r"\s+", " ", summary)
+        summary = summary.replace("—", ", ").replace("–", ", ").replace("-", " ")
+        if summary:
+            if summary[-1] not in ".!?":
+                summary += "."
+            return summary
+    except Exception as e:
+        print(f"Positive news summary fallback: {e}")
+
+    base_title = re.split(r"\s+[-|–—]\s+", title)[0].strip()
+    fallback = content
+    if base_title and fallback.lower().startswith(base_title.lower()):
+        fallback = fallback[len(base_title):].lstrip(" .:-")
+    return _trim_to_sentence(fallback or title, 220)
+
+
+def build_positive_news_embed(article: dict, tammy_summary: str) -> tuple[discord.Embed, discord.ui.View]:
     raw_title = re.sub(r"\s+", " ", article.get("title") or "Good News Dispatch").strip()
-    base_title = re.split(r"\s+[-|–—]\s+", raw_title)[0].strip()
-
-    clean_note = re.sub(r"#+\s*", "", tammy_note or "").strip()
-    if base_title and clean_note.lower().startswith(base_title.lower()):
-        clean_note = clean_note[len(base_title):].lstrip(" .:-")
+    clean_summary = re.sub(r"#+\s*", "", tammy_summary or "").strip()
 
     description = (
-        f"## Solarpunk Dispatch\n"
-        f"**{raw_title[:110]}**\n"
-        f"{_trim_to_sentence(clean_note, 220)}"
+        "News from the Haven's radar, Defender! <a:zmario:1581510196222631977>\n\n"
+        f"{clean_summary}"
     )
 
     embed = discord.Embed(
-        description=description[:400],
+        title=raw_title[:256],
+        description=description[:4000],
         color=discord.Color.from_rgb(18, 227, 32),
         timestamp=datetime.now(timezone.utc),
     )
-    embed.set_author(name="Tammy's Good News!")
+    embed.set_author(name="Tammy's Solarpunk Dispatch!")
+
     thumb_url = article.get("image_url") or DEFAULT_NEWS_THUMBNAIL
     if thumb_url:
         embed.set_thumbnail(url=thumb_url)
-    embed.set_footer(text="Gaia's Haven 🪷")
+
+    embed.set_footer(text="Gaia's Haven 🪷 • Good News")
 
     view = discord.ui.View(timeout=None)
     view.add_item(discord.ui.Button(label="View", url=article["url"]))
