@@ -352,7 +352,8 @@ async def happynews(interaction: discord.Interaction, topic: str = "renewable en
         return
 
     summary = await summarize_positive_news(article)
-    embed, view = build_positive_news_embed(article, summary)
+    view = build_positive_news_v2(article, summary)
+    await channel.send(view=view)
     try:
         await channel.send(embed=embed, view=view)
     except discord.HTTPException:
@@ -862,32 +863,36 @@ async def summarize_positive_news(article: dict) -> str:
     return _trim_to_sentence(fallback or title, 220)
 
 
-def build_positive_news_embed(article: dict, tammy_summary: str) -> tuple[discord.Embed, discord.ui.View]:
+def build_positive_news_v2(article: dict, tammy_summary: str) -> discord.ui.LayoutView:
     raw_title = re.sub(r"\s+", " ", article.get("title") or "Good News Dispatch").strip()
     clean_summary = re.sub(r"#+\s*", "", tammy_summary or "").strip()
-
-    description = (
-        "News from the Haven's radar, Defender! <a:zmario:1581510196222631977>\n\n"
-        f"{clean_summary}"
-    )
-
-    embed = discord.Embed(
-        title=raw_title[:256],
-        description=description[:4000],
-        color=discord.Color.from_rgb(18, 227, 32),
-        timestamp=datetime.now(timezone.utc),
-    )
-    embed.set_author(name="Tammy's Solarpunk Dispatch!")
-
     thumb_url = article.get("image_url") or DEFAULT_NEWS_THUMBNAIL
-    if thumb_url:
-        embed.set_thumbnail(url=thumb_url)
 
-    embed.set_footer(text="Gaia's Haven 🪷 • Good News")
+    view = discord.ui.LayoutView(timeout=None)
+    container = discord.ui.Container(accent_color=discord.Color.from_rgb(18, 227, 32))
 
-    view = discord.ui.View(timeout=None)
-    view.add_item(discord.ui.Button(label="View", url=article["url"]))
-    return embed, view
+    container.add_item(discord.ui.TextDisplay("Tammy's Solarpunk Dispatch!"))
+
+    header_section = discord.ui.Section(
+        discord.ui.TextDisplay(
+            f"## {raw_title[:200]}\n"
+            f"News from the Haven, Defender! <a:zmario:1581510196222631977>\n\n"
+            f"{clean_summary}"
+        ),
+        accessory=discord.ui.Thumbnail(thumb_url),
+    )
+    container.add_item(header_section)
+
+    container.add_item(discord.ui.Separator())
+    container.add_item(
+        discord.ui.ActionRow(
+            discord.ui.Button(label="View", url=article["url"])
+        )
+    )
+    container.add_item(discord.ui.TextDisplay("-# Gaia's Haven 🪷 • Good News"))
+
+    view.add_item(container)
+    return view
 
 
 @bot.event
@@ -1147,10 +1152,9 @@ async def positive_news_loop():
     article = await fetch_positive_news_with_image("renewable energy community breakthroughs good news")
     if not article:
         return
-    embed, view = build_positive_news_embed(
-        article,
-        f"__Good Haven News, Defender!__:\n\n {article['content'][:260]}",
-    )
+    summary = await summarize_positive_news(article)
+    view = build_positive_news_v2(article, summary)
+    await channel.send(view=view)
     try:
         await channel.send(embed=embed, view=view)
     except discord.HTTPException:
