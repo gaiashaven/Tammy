@@ -784,6 +784,37 @@ def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = 
     embed.set_footer(text="Gaia's Haven 🪷 • Green AI Verification")
     return embed
 
+OG_IMAGE_RE = re.compile(
+    r'<meta[^>]+(?:property|name)=["\'](?:og:image|twitter:image)["\'][^>]+content=["\']([^"\']+)["\']',
+    re.IGNORECASE,
+)
+BAD_IMG_RE = re.compile(
+    r"(?:logo|avatar|icon|favicon|sprite|default-share|placeholder|blank)",
+    re.IGNORECASE,
+)
+
+async def fetch_article_image(url: str) -> str | None:
+    try:
+        headers = {"User-Agent": "Mozilla/5.0 (compatible; GaiasHavenBot/1.0)"}
+        timeout = aiohttp.ClientTimeout(total=6)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(url, headers=headers, allow_redirects=True) as resp:
+                if resp.status != 200:
+                    return None
+                html = await resp.text(errors="ignore")
+
+        match = OG_IMAGE_RE.search(html[:60000])
+        if not match:
+            return None
+
+        img_url = urllib.parse.urljoin(url, match.group(1).strip())
+        if not img_url.startswith(("http://", "https://")):
+            return None
+        if BAD_IMG_RE.search(img_url):
+            return None
+        return img_url
+    except Exception:
+        return None
 
 async def fetch_positive_news_with_image(query: str) -> dict | None:
     tavily_key = os.getenv("TAVILY_API_KEY")
@@ -809,14 +840,15 @@ async def fetch_positive_news_with_image(query: str) -> dict | None:
         content = item.get("content") or ""
         if not url:
             continue
-        # Skip roundup/listicle pages that trigger giant Discord link unfurls
         if re.search(r"\b(roundup|top\s+\d+|#\s*\d+|\d+\.\s+[A-Z])\b", f"{title} {content}", re.IGNORECASE):
             continue
+
+        image_url = await fetch_article_image(url)
         return {
             "title": title or "Good News Dispatch",
             "url": url,
             "content": re.sub(r"\s+", " ", content).strip(),
-            "image_url": None,
+            "image_url": image_url,
         }
     return None
 
@@ -874,7 +906,7 @@ def build_positive_news_v2(article: dict, tammy_summary: str) -> discord.ui.Layo
     # Top section: kicker + headline together so the logo sits higher
     top_section = discord.ui.Section(
         discord.ui.TextDisplay("Tammy's Solarpunk Dispatch!"),
-        discord.ui.TextDisplay(f"## {raw_title[:200]} <a:zylw:1581484177189109820>"),
+        discord.ui.TextDisplay(f"## {raw_title[:200]} <a:zsfl:1586562664761528442>"),
         accessory=discord.ui.Thumbnail(thumb_url),
     )
     container.add_item(top_section)
@@ -890,7 +922,7 @@ def build_positive_news_v2(article: dict, tammy_summary: str) -> discord.ui.Layo
     )
 
     container.add_item(
-        discord.ui.TextDisplay(f"-# Gaia's Haven 🪷 • Good News from the Haven's Radar")
+        discord.ui.TextDisplay(f"-# Gaia's Haven 🪷 • Haven Radar")
     )
     view.add_item(container)
     return view
