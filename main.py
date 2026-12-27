@@ -833,7 +833,7 @@ async def summarize_positive_news(article: dict) -> str:
                     "role": "system",
                     "content": (
                         "You are Tammy the Turtle, a chill cyborg fact-checker for Gaia's Haven. "
-                        "Write a clear, complete one sentence summary in your chill tone, refering to members as 'Defender'. "
+                        "Write a clear, complete one sentence summary. "
                         "No hyphens, no en/em dashes, no bullet points, no markdown headings, no trailing ellipsis."
                     ),
                 },
