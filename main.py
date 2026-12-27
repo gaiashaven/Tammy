@@ -26,8 +26,17 @@ GOOD_NEWS_QUERIES = [
     "solar wind battery storage innovation good news",
     "green tech AI sustainable renewable positive news",
     "sustainable agriculture soil restoration positive news",
-    "public transit bike infrastructure green city news",
+    "public transit bike infrastructure green city news"]
+EPSTEIN_WATCH_TOPICS = [
+    "Epstein records tech executives Silicon Valley connections",
+    "Epstein records politicians officials diplomatic ties",
+    "Epstein court filings DOJ releases public figures in power",
+    "Epstein network connections defense contractors human rights genocide",
+    "Epstein records media celebrities fame influence",
+    "Epstein records CIA government operations hormone manipulation",
+    "Trump, Peter Thiel, Anthropic, OpenAI, Google, Apple, Clintons",
 ]
+LAST_EPSTEIN_TOPIC_IDX = -1
 
 # Set up intents
 intents = discord.Intents.default()
@@ -190,7 +199,7 @@ async def _fetch_epstein_name_overview(session: aiohttp.ClientSession, query: st
 
 def _find_pdf_url(obj) -> str:
     if isinstance(obj, str):
-        if obj.startswith("http") and (".pdf" in obj.lower() or "justice.gov/" in obj.lower())or "media.whofundedgenocide" in obj.lower():
+        if obj.startswith("http") and (".pdf" in obj.lower() or "justice.gov/" in obj.lower()) or "media.whofundedgenocide" in obj.lower():
             return obj
         return ""
     if isinstance(obj, dict):
@@ -373,6 +382,15 @@ async def happynews(interaction: discord.Interaction, topic: str = "renewable en
         await channel.send(embed=embed, view=view)
 
     await interaction.followup.send(f"Posted to {channel.mention}!", ephemeral=True)
+
+@bot.tree.command(name="epsteinscan", description="Run an Epstein records radar scan and post to the feed")
+@app_commands.describe(topic="Optional name, org, EFTA ID, or YYYY-MM-DD date to scan")
+async def epsteinscan(interaction: discord.Interaction, topic: str = ""):
+    await interaction.response.defer(ephemeral=True)
+    used_topic = await run_epstein_digest_once(topic or None)
+    channel = bot.get_channel(EPSTEINFEED_CHANNEL_ID)
+    mention = channel.mention if channel else f"<#{EPSTEINFEED_CHANNEL_ID}>"
+    await interaction.followup.send(f"Posted Epstein radar scan for **{used_topic}** to {mention}.", ephemeral=True)
 
 
 TOOL_TAG_BLOCK_RE = re.compile(
@@ -751,6 +769,8 @@ VERDICT_COLORS = {
     "subjective": discord.Color.gold(),
     "open-ended": discord.Color.from_rgb(135, 206, 250),
     "clownery": discord.Color.pink(),}
+    "epstein records": discord.Color.gold(),
+    "archive genocide": discord.Color.gold()
 
 VERDICT_EMOJIS = {
     "true": "<a:ztrue:1581855475614486670>",
@@ -760,7 +780,9 @@ VERDICT_EMOJIS = {
     "unverified": "<a:zun:1581862386930028617>",
     "subjective": "<a:zsub:1581859553081954314>",
     "open-ended": "<a:zopen:1581860215119159336>",
-    "clownery": "<a:zpnky:1581608472124858419>",}
+    "clownery": "<a:zpnky:1581608472124858419>",
+    "epstein records": "<a:zcheck:1581484254020243542>",
+    "archive genocide": "<a:zcheck:1581484254020243542>"}
 
 
 def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = "Tammy's Fact-Check",) -> discord.Embed:
@@ -899,7 +921,7 @@ def build_positive_news_v2(article: dict, tammy_summary: str) -> discord.ui.Layo
     thumb_url = article.get("image_url") or DEFAULT_NEWS_THUMBNAIL
 
     view = discord.ui.LayoutView(timeout=None)
-    container = discord.ui.Container(accent_color=discord.Color.from_rgb(255, 215, 0))
+    container = discord.ui.Container(accent_color=discord.Color.from_rgb(18, 227, 32))
 
     # Top section: kicker + headline together so the logo sits higher
     top_section = discord.ui.Section(
@@ -979,6 +1001,62 @@ def extract_v2_component_text(components) -> tuple[str, list[str]]:
 
     walk_obj(components)
     return "\n".join(texts), urls
+
+
+def _pick_epstein_topic(custom_topic: str | None = None) -> str:
+    global LAST_EPSTEIN_TOPIC_IDX
+    if custom_topic and custom_topic.strip():
+        return custom_topic.strip()
+    LAST_EPSTEIN_TOPIC_IDX = (LAST_EPSTEIN_TOPIC_IDX + 1) % len(EPSTEIN_WATCH_TOPICS)
+    return EPSTEIN_WATCH_TOPICS[LAST_EPSTEIN_TOPIC_IDX]
+
+
+async def run_epstein_digest_once(custom_topic: str | None = None) -> str:
+    topic = _pick_epstein_topic(custom_topic)
+    doc_match = re.search(r"\b(EFTA\d+|HOUSE_OVERSIGHT_\d+)\b", topic, re.IGNORECASE)
+    date_match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", topic)
+
+    epstein_ctx = await fetch_epstein_records(
+        topic,
+        date_str=date_match.group(1) if date_match else "",
+        doc_id=doc_match.group(1).upper() if doc_match else "",
+        mode="doc" if doc_match else ("date" if date_match else "auto"),
+    )
+    web_ctx = await fetch_tavily_search(f"{topic} Epstein records justice.gov")
+
+    fallback_url = extract_best_source_url(f"{epstein_ctx}\n{web_ctx}") or "https://www.justice.gov/"
+
+    prompt = (
+        "You are Tammy the Turtle, a sharp, chill cyborg fact-checker for Gaia's Haven, foundation cultivating community to make the Solunar Resistance. A place to organize people, globally to fight corruption, capitalism, patriarchy, and implement Indigenous sovereignty and the Matriarchy to build off-grid communes."
+        "Write in first person, and refer to members as 'Defender'. Note that these files are afilliated with many dark topics such as trafficking, sexual assualt, and cannibalism. "
+        "Summarize what surfaced around power, politics, tech, genocide links, or fame, and what it could mean. "
+        "No hyphens, no en/em dashes. Strictly use this format:\n"
+        "**Verdict: Epstein Records**. Dated and published in [Date]. [1 to 2 short sentences on what turned up].\n\n"
+        "[1 short sentence on what it could mean for accountability or context].\n\n"
+        f"({fallback_url})"
+    )
+
+    resp = green_client.chat.completions.create(
+        model="glm-5.3",
+        messages=[
+            {"role": "system", "content": prompt},
+            {
+                "role": "user",
+                "content": f"Topic: {topic}\n\nEpstein Shard Data:\n{epstein_ctx}\n\nWeb Context:\n{web_ctx}",
+            },
+        ],
+        temperature=0.2,
+        max_tokens=450,
+    )
+    raw_text = (resp.choices[0].message.content or "").strip()
+    if "verdict:" not in raw_text.lower():
+        raw_text = f"**Verdict: Epstein Records**. {raw_text}\n\n({fallback_url})"
+
+    channel = bot.get_channel(EPSTEINFEED_CHANNEL_ID) or await bot.fetch_channel(EPSTEINFEED_CHANNEL_ID)
+    embed = build_verdict_embed(raw_text, topic_text=topic, author_name="Tammy's Epstein Radar")
+    await channel.send(embed=embed)
+    VERDICT_COUNTS["Epstein Records"] += 1
+    return topic
 
 
 @bot.event
@@ -1269,6 +1347,14 @@ async def positive_news_loop():
 @positive_news_loop.before_loop
 async def before_positive_news_loop():
     await bot.wait_until_ready()
+    
+@tasks.loop(hours=3)
+async def epstein_digest_loop():
+    await run_epstein_digest_once()
+
+@epstein_digest_loop.before_loop
+async def before_epstein_digest_loop():
+    await bot.wait_until_ready()
 
 @bot.event
 async def on_ready():
@@ -1281,6 +1367,8 @@ async def on_ready():
 
     if GOODNEWS_CHANNEL_ID and not positive_news_loop.is_running():
         positive_news_loop.start()
+    if EPSTEINFEED_CHANNEL_ID and not epstein_digest_loop.is_running():
+        epstein_digest_loop.start()
     
 # Run Railway's environment variable
 bot.run(os.getenv("DISCORD_TOKEN"))
