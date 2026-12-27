@@ -1057,7 +1057,7 @@ async def run_epstein_digest_once(custom_topic: str | None = None) -> str:
             },
         ],
         temperature=0.2,
-        max_tokens=555,
+        max_tokens=432,
     )
     raw_text = (resp.choices[0].message.content or "").strip()
     if "verdict:" not in raw_text.lower():
