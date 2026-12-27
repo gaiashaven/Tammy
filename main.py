@@ -873,6 +873,16 @@ async def fetch_positive_news_with_image(query: str, skip_urls: set[str] | None 
         }
     return None
 
+def _trim_to_sentence(text: str, limit: int = 220) -> str:
+    cleaned = re.sub(r"\s+", " ", (text or "")).strip()
+    if len(cleaned) <= limit:
+        return cleaned
+    cut = cleaned[:limit]
+    last_punct = max(cut.rfind("."), cut.rfind("!"), cut.rfind("?"))
+    if last_punct >= 40:
+        return cut[: last_punct + 1].strip()
+    return cut.rstrip(" ,;:-") + "."
+
 async def summarize_positive_news(article: dict) -> str:
     """Generate a single clean, non-truncated sentence in Tammy's chill voice."""
     title = re.sub(r"\s+", " ", article.get("title") or "Good News Dispatch").strip()
