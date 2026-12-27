@@ -871,17 +871,13 @@ def build_positive_news_v2(article: dict, tammy_summary: str) -> discord.ui.Layo
     view = discord.ui.LayoutView(timeout=None)
     container = discord.ui.Container(accent_color=discord.Color.from_rgb(255, 215, 0))
 
-    container.add_item(discord.ui.TextDisplay("Tammy's Solarpunk Dispatch!"))
-
-    # Top row: headline + intro on the left, Gaia's Haven logo on the right
-    container.add_item(
-        discord.ui.Section(
-            discord.ui.TextDisplay(
-                f"## {raw_title[:200]} <a:zylw:1581484177189109820>\n"
-            ),
-            accessory=discord.ui.Thumbnail(thumb_url),
-        )
+    # Top section: kicker + headline together so the logo sits higher
+    top_section = discord.ui.Section(
+        discord.ui.TextDisplay("Tammy's Solarpunk Dispatch!"),
+        discord.ui.TextDisplay(f"## {raw_title[:200]} <a:zylw:1581484177189109820>"),
+        accessory=discord.ui.Thumbnail(thumb_url),
     )
+    container.add_item(top_section)
 
     container.add_item(discord.ui.Separator())
 
