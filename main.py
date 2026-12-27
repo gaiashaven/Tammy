@@ -833,7 +833,7 @@ async def summarize_positive_news(article: dict) -> str:
                     "role": "system",
                     "content": (
                         "You are Tammy the Turtle, a chill cyborg fact-checker for Gaia's Haven. "
-                        "Write a clear, complete one sentence summary in your chill tone. "
+                        "Write a clear, complete one sentence summary in your chill tone, refering to members as 'Defender'. "
                         "No hyphens, no en/em dashes, no bullet points, no markdown headings, no trailing ellipsis."
                     ),
                 },
@@ -889,9 +889,8 @@ def build_positive_news_v2(article: dict, tammy_summary: str) -> discord.ui.Layo
         )
     )
 
-    now_ts = int(datetime.now(timezone.utc).timestamp())
     container.add_item(
-        discord.ui.TextDisplay(f"-# Gaia's Haven 🪷 • <t:{now_ts}:t>")
+        discord.ui.TextDisplay(f"-# Gaia's Haven 🪷 • Good News from the Haven's Radar")
     )
     view.add_item(container)
     return view
@@ -931,23 +930,19 @@ def extract_v2_component_text(components) -> tuple[str, list[str]]:
         for comp in items or []:
             if comp is None:
                 continue
-
             if hasattr(comp, "to_dict"):
                 try:
                     walk_dict(comp.to_dict())
                     continue
                 except Exception:
                     pass
-
             add_text(getattr(comp, "content", None))
             add_text(getattr(comp, "label", None))
             add_url(getattr(comp, "url", None))
-
             for attr in ("children", "components", "items"):
                 nested = getattr(comp, attr, None)
                 if nested:
                     walk_obj(nested)
-
             accessory = getattr(comp, "accessory", None)
             if accessory is not None:
                 walk_obj([accessory])
@@ -1006,7 +1001,7 @@ async def on_message(message):
             v2_text, v2_urls = extract_v2_component_text(getattr(ref_msg, "components", None))
             url_line = f"Links: {', '.join(v2_urls)}" if v2_urls else ""
             combined_ref = "\n".join(
-                [p for p in [ref_msg.content, *embed_texts] if p]
+                [p for p in [ref_msg.content, *embed_texts, v2_text, url_line] if p]
             ).strip()
             
             if ref_msg.author == bot.user:
@@ -1069,7 +1064,10 @@ async def on_message(message):
                         for piece in (emb.title, emb.description)
                         if piece
                     ]
-                    base_ref = replied_msg.content or "\n".join(emb_parts)
+                    v2_text, v2_urls = extract_v2_component_text(getattr(replied_msg, "components", None))
+                    base_ref = "\n".join(
+                        [p for p in [replied_msg.content, "\n".join(emb_parts), v2_text, *v2_urls] if p]
+                    ).strip()
                     ref_text = re.sub(r"https?://[^\s]+", "", base_ref)
                     ref_text = ref_text.replace("**", "").replace("__", "").strip()
                     ref_text = re.sub(r'^[\s"\'?!.,]+|[\s"\'?!.,]+$', "", ref_text)
