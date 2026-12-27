@@ -810,7 +810,7 @@ async def get_recently_posted_urls(channel: discord.TextChannel, limit: int = 30
                 seen.add(emb.url)
     return seen
 
-async def fetch_positive_news_with_image(query: str) -> dict | None:
+async def fetch_positive_news_with_image(query: str, skip_urls: set[str] | None = None) -> dict | None:
     skip_urls = skip_urls or set()
     tavily_key = os.getenv("TAVILY_API_KEY")
     if not tavily_key:
