@@ -33,7 +33,7 @@ EPSTEIN_WATCH_TOPICS = [
     "Epstein court filings DOJ releases public figures in power",
     "Epstein network connections defense contractors human rights genocide",
     "Epstein records media celebrities fame influence",
-    "Epstein record extraterrestrial, time travel, dimension, spirits, magic, mind control, MKULTRA",
+    "Epstein record connections world leaders rothschilds israel Palestine",
     "Epstein records CIA government operations hormone manipulation",
     "Trump, Peter Thiel, Anthropic, OpenAI, Google, Apple, Clintons, Privilege logs, Court exhibits, FOIA/EFTA Releases",
 ]
@@ -45,15 +45,11 @@ intents.message_content = True
 bot = commands.Bot(command_prefix="$._dummy_", intents=intents)
 
 GOOGLE_FACT_CHECK_API_KEY = os.getenv("GOOGLE_KEY")
-# If integrating GreenPT text completions later:
 GREENPT_API_KEY = os.getenv("GREENPT_KEY") 
-
 green_client = OpenAI(base_url="https://api.greenpt.ai/v1", api_key=GREENPT_API_KEY)
-
 MAX_REPLY_LENGTH = 1900
-
 URL_PATTERN = re.compile(r"https?://[^\s)\]>]+")
-CONVERSATIONAL_VERDICT_RE = re.compile(r"\*{0,2}Verdict:\s*([^\n\*<]+)", re.IGNORECASE)
+CONVERSATIONAL_VERDICT_RE = re.compile(r"\*{0,2}Verdict:\s*([^\n\*\.<]+)", re.IGNORECASE)
 
 # In-memory only: resets on restart/redeploy
 FACT_CHECK_HISTORY = collections.deque(maxlen=200)
@@ -799,6 +795,8 @@ def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = 
     raw_verdict = (
         verdict_match.group(1).strip().rstrip(".") if verdict_match else "Archive Search"
     )
+    if len(raw_verdict.split()) > 4:
+        raw_verdict = "Epstein Records" if "epstein" in raw_verdict.lower() else " ".join(raw_verdict.split()[:2])
     verdict = raw_verdict.title()
     color = VERDICT_COLORS.get(verdict.lower(), discord.Color.from_rgb(255, 215, 0))
     verdict_emoji = VERDICT_EMOJIS.get(verdict.lower(), "<a:zcheck:1581484254020243542>")
