@@ -27,16 +27,7 @@ GOOD_NEWS_QUERIES = [
     "green tech AI sustainable renewable positive news",
     "sustainable agriculture soil restoration positive news",
     "public transit bike infrastructure green city news"]
-EPSTEIN_WATCH_TOPICS = [
-    "Epstein records tech executives Silicon Valley connections",
-    "Epstein records politicians officials diplomatic ties",
-    "Epstein court filings DOJ releases public figures in power",
-    "Epstein network connections defense contractors human rights genocide",
-    "Epstein records media celebrities fame influence",
-    "Epstein record connections world leaders rothschilds israel Palestine",
-    "Epstein records CIA government operations hormone manipulation",
-    "Trump, Peter Thiel, Anthropic, OpenAI, Google, Apple, Clintons, Privilege logs, Court exhibits, FOIA/EFTA Releases",
-]
+
 LAST_EPSTEIN_TOPIC_IDX = -1
 
 # Set up intents
@@ -116,7 +107,9 @@ async def fetch_tavily_search(query: str) -> str:
         "max_results": 5,
         "include_answer": False
     }
-    
+    if include_domains:
+        payload["include_domains"] = include_domains
+        payload["include_domains_mode"] = "restrict"
     try:
         async with aiohttp.ClientSession() as session:
             async with session.post(url, json=payload) as resp:
@@ -1048,6 +1041,34 @@ async def get_recent_epstein_signatures(channel: discord.TextChannel, limit: int
             seen.add(_epstein_signature(topic, url, desc))
     return seen
 
+async def pick_random_epstein_name(seen_topics: set[str] | None = None) -> str:
+    seen_topics = seen_topics or set()
+    letters = "abcdefghijklmnopqrstuvwxyz"
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
+        for _ in range(5):
+            prefix = random.choice(letters) + random.choice(letters)
+            url = f"{EPSTEIN_DATA_BASE}/namesearch/{prefix}.json"
+            async with session.get(url) as resp:
+                if resp.status != 200:
+                    continue
+                entries = await resp.json()
+            if isinstance(entries, dict):
+                entries = [
+                    {"id": k, "name": v} if not isinstance(v, dict) else {"id": k, **v}
+                    for k, v in entries.items()
+                ]
+            if not isinstance(entries, list) or not entries:
+                continue
+            random.shuffle(entries)
+            for item in entries:
+                name = str(item.get("name", "")).strip() if isinstance(item, dict) else ""
+                if len(name) < 4:
+                    continue
+                norm = re.sub(r"\W+", " ", name.lower()).strip()
+                if not any(norm in prev for prev in seen_topics):
+                    return name
+    return ""
+
 async def run_epstein_digest_once(custom_topic: str | None = None) -> str:
     channel = bot.get_channel(EPSTEINFEED_CHANNEL_ID) or await bot.fetch_channel(EPSTEINFEED_CHANNEL_ID)
     seen_sigs = await get_recent_epstein_signatures(channel, limit=25)
@@ -1056,38 +1077,40 @@ async def run_epstein_digest_once(custom_topic: str | None = None) -> str:
     if custom_topic and custom_topic.strip():
         topic = custom_topic.strip()
     else:
-        topic = ""
-        for _ in range(len(EPSTEIN_WATCH_TOPICS)):
-            candidate = _pick_epstein_topic()
-            cand_tokens = {t for t in re.findall(r"[a-z0-9]{3,}", candidate.lower())}
-            # Skip if a recent embed's topic label shares most of its keywords
-            if not any(
-                cand_tokens and len(cand_tokens & set(re.findall(r"[a-z0-9]{3,}", prev))) >= min(3, len(cand_tokens))
-                for prev in seen_topics
-            ):
-                topic = candidate
-                break
+        topic = await pick_random_epstein_name(seen_topics)
         if not topic:
             topic = _pick_epstein_topic()
 
+
     doc_match = re.search(r"\b(EFTA\d+|HOUSE_OVERSIGHT_\d+)\b", topic, re.IGNORECASE)
     date_match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", topic)
-
+    
     epstein_ctx = await fetch_epstein_records(
         topic,
         date_str=date_match.group(1) if date_match else "",
         doc_id=doc_match.group(1).upper() if doc_match else "",
         mode="doc" if doc_match else ("date" if date_match else "auto"),
     )
-    web_ctx = await fetch_tavily_search(f"{topic} Epstein records justice.gov")
+    
+    ALLOWED_EPSTEIN_DOMAINS = ["justice.gov", "epsteinnetwork.org"]
 
-    fallback_url = extract_best_source_url(f"{epstein_ctx}\n{web_ctx}") or "https://www.justice.gov/"
+    web_ctx = await fetch_tavily_search(
+        f"{topic} filetype:pdf OR records OR email OR exhibit",
+        include_domains=ALLOWED_EPSTEIN_DOMAINS,
+    )
 
+    # Only allow justice.gov or epsteinnetwork.org as fallback_url
+    candidate_url = extract_best_source_url(f"{epstein_ctx}\n{web_ctx}")
+    if candidate_url and any(d in candidate_url.lower() for d in ALLOWED_EPSTEIN_DOMAINS):
+        fallback_url = candidate_url
+    else:
+        fallback_url = "https://www.justice.gov/epstein"
+    
     prompt = (
         "You are Tammy the Turtle, a sharp, chill cyborg fact-checker for Gaia's Haven, foundation cultivating community to make the Solunar Resistance. A place to organize people, globally to fight corruption, capitalism, patriarchy, and implement Indigenous sovereignty and the Matriarchy to build off-grid communes. "
         "Write from the first-person perspective ('I found', 'I checked', 'my sources show') in a natural tone, and occasionally refer to members as 'Defender'. Note that these files are affiliated with many dark topics such as trafficking, sexual assault, genocide, and cannibalism. "
-        "Summarize what surfaced around power, politics, tech, genocide links, interconnection overlaps, or fame, and what it could mean. "
-        "No hyphens, no en/em dashes. Strictly use this format:\n"
+        "Summarize what surfaced around power, politics, tech, genocide links, interconnecting overlaps, or fame, and what it could mean. "
+        "No hyphens, no en/em dashes. Keep the summary under 3 short sentences. Strictly use this format:\n"
         "**Verdict: Epstein Records**. Dated and published in [Date]. [1 to 2 short sentences on what turned up].\n\n"
         "[1 short sentence on what it could mean for accountability or context].\n\n"
         f"({fallback_url})"
