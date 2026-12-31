@@ -16,8 +16,10 @@ TAMMY_ID = 1557954041605132390
 THIBBY_ID = 1560168560867938314  
 GOODNEWS_CHANNEL_ID = 1566486054666633336
 EPSTEINFEED_CHANNEL_ID = 1586509911754285148
+TRIVIA_CHANNEL_ID = 1565479774313382078
 DEFAULT_NEWS_THUMBNAIL = "https://cdn.discordapp.com/attachments/1565474585112092762/1586533126807494676/IMG_7187.jpg?ex=6b31a59d&is=6b30541d&hm=abaff356cfbd4dc5b2a9caf7056a0bcda77f762f0209374d4a3744be5a276f4f&"
 LAST_NEWS_QUERY = ""
+LAST_EPSTEIN_TOPIC_IDX = -1
 GOOD_NEWS_QUERIES = [
     "renewable energy community breakthroughs good news",
     "ocean cleanup marine conservation positive news",
@@ -27,8 +29,22 @@ GOOD_NEWS_QUERIES = [
     "green tech AI sustainable renewable positive news",
     "sustainable agriculture soil restoration positive news",
     "public transit bike infrastructure green city news"]
-
-LAST_EPSTEIN_TOPIC_IDX = -1
+TRIVIA_TOPICS = [
+    # Biology, ecology, nature, climate
+    "marine biology and coral reef ecology",
+    "fungi, mycelium networks, and forest ecology",
+    "keystone species and trophic cascades",
+    "climate science, carbon sinks, and wetlands",
+    "pollinators, native plants, and biodiversity",
+    # Mutual aid, solarpunk/lunarpunk, DIY & resilience
+    "solarpunk and lunarpunk principles and aesthetics",
+    "mutual aid history and community organizing",
+    "agroecology, companion planting, and soil building",
+    "renewable energy, microgrids, and DIY solar",
+    "how to build simple wind or hand-crank generators",
+    "DIY water filtration, biosand filters, and rainwater harvesting",
+    "low-tech food preservation, composting, and seed saving",
+]
 
 # Set up intents
 intents = discord.Intents.default()
@@ -379,6 +395,15 @@ async def epsteinscan(interaction: discord.Interaction, topic: str | None = None
     await interaction.response.defer(scanning=True)
     used_topic = await run_epstein_digest_once(topic or None)
     await interaction.followup.send(f"Ran e-Radar Scan For: **{used_topic}**.")
+    
+@bot.tree.command(name="trivia", description="Post a teaching trivia question right now.")
+async def trivia_cmd(interaction: discord.Interaction):
+    await interaction.response.defer(thinking=True)
+    ok = await post_daily_trivia(interaction.channel)
+    if ok:
+        await interaction.followup.send("Posted a fresh trivia question above! 🐢", ephemeral=True)
+    else:
+        await interaction.followup.send("My trivia circuits hiccuped—try again in a moment.", ephemeral=True)
 
 
 TOOL_TAG_BLOCK_RE = re.compile(
@@ -1012,6 +1037,84 @@ def extract_v2_component_text(components) -> tuple[str, list[str]]:
     return "\n".join(texts), urls
 
 
+class TriviaView(discord.ui.View):
+    def __init__(self, correct_letter: str, explanation: str):
+        super().__init__(timeout=None)  # stays clickable all day
+        self.correct_letter = correct_letter.upper().strip()
+        self.explanation = explanation
+
+        for letter in ("A", "B", "C", "D"):
+            button = discord.ui.Button(
+                label=letter,
+                style=discord.ButtonStyle.secondary,
+                custom_id=f"trivia_btn_{letter}",
+            )
+            button.callback = self._make_callback(letter)
+            self.add_item(button)
+
+    def _make_callback(self, chosen: str):
+        async def callback(interaction: discord.Interaction):
+            if chosen == self.correct_letter:
+                msg = f"<a:ztrue:1581855475614486670> **Spot on, Defender!** The answer is **{self.correct_letter}**.\n\n**Learn more:** {self.explanation}"
+            else:
+                msg = f"<a:zfalse:1581853062744510644> **Close!** The right answer is **{self.correct_letter}**.\n\n**Learn more:** {self.explanation}"
+            await interaction.response.send_message(msg, ephemeral=True)
+        return callback
+
+
+async def generate_daily_trivia() -> dict | None:
+    topic = random.choice(TRIVIA_TOPICS)
+    prompt = (
+        "You are Tammy the Turtle, a chill, sharp cyborg educator for Gaia's Haven (solarpunk, lunarpunk, mutual aid, ecology). "
+        "Write ONE multiple-choice trivia question that also teaches something useful and accurate. "
+        "Return ONLY valid JSON with these exact keys: "
+        '{"question": "...", "choices": {"A": "...", "B": "...", "C": "...", "D": "..."}, '
+        '"answer": "A", "explanation": "2 to 3 crisp sentences teaching the concept or practical DIY tip."}'
+    )
+
+    resp = green_client.chat.completions.create(
+        model="glm-5.3",
+        messages=[
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": f"Topic: {topic}"},
+        ],
+        temperature=0.7,
+        max_tokens=450,
+    )
+    raw = (resp.choices[0].message.content or "").strip()
+    # Strip markdown code fences if the model wraps JSON in ```json ... ```
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
+
+    try:
+        data = json.loads(raw)
+        if not all(k in data for k in ("question", "choices", "answer", "explanation")):
+            return None
+        data["topic"] = topic
+        return data
+    except json.JSONDecodeError:
+        return None
+
+
+async def post_daily_trivia(channel: discord.TextChannel) -> bool:
+    data = await generate_daily_trivia()
+    if not data:
+        return False
+
+    choices_text = "\n".join(f"**{k}.** {v}" for k, v in data["choices"].items())
+    embed = discord.Embed(
+        description=(
+            f"# 🌱 Tammy's Morning Trivia <a:zopen:1581860215119159336>\n\n"
+            f"{data['question']}\n\n{choices_text}"
+        ),
+        color=0x08ffff,
+    )
+    embed.set_footer(text=f"Topic: {data['topic'].title()} • Tap a button to check & learn")
+
+    view = TriviaView(data["answer"], data["explanation"])
+    await channel.send(embed=embed, view=view)
+    return True
+
+
 def _pick_epstein_topic(custom_topic: str | None = None) -> str:
     global LAST_EPSTEIN_TOPIC_IDX
     if custom_topic and custom_topic.strip():
@@ -1477,6 +1580,19 @@ async def epstein_digest_loop():
 async def before_epstein_digest_loop():
     await bot.wait_until_ready()
 
+@tasks.loop(hours=24)
+async def daily_trivia_loop():
+    channel = bot.get_channel(TRIVIA_CHANNEL_ID) or await bot.fetch_channel(TRIVIA_CHANNEL_ID)
+    if await _is_channel_on_cooldown(channel, hours=20):
+        return
+    await post_daily_trivia(channel)
+
+
+@daily_trivia_loop.before_loop
+async def before_daily_trivia_loop():
+    await bot.wait_until_ready()
+
+
 @bot.event
 async def on_ready():
     print("Tammy the Turtle is awake!")
@@ -1489,6 +1605,8 @@ async def on_ready():
         positive_news_loop.start()
     if EPSTEINFEED_CHANNEL_ID and not epstein_digest_loop.is_running():
         epstein_digest_loop.start()
+    if not daily_trivia_loop.is_running():
+        daily_trivia_loop.start()
     
 # Run Railway's environment variable
 bot.run(os.getenv("DISCORD_TOKEN"))
