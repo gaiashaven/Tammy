@@ -373,7 +373,7 @@ async def happynews(interaction: discord.Interaction, topic: str = "renewable en
 
     await interaction.followup.send(f"Posted to {channel.mention}!", ephemeral=True)
 
-@bot.tree.command(name="epsteinscan", description="Run an Epstein records radar scan and post to the feed")
+@bot.tree.command(name="escan", description="Run an Epstein records radar scan and post to the feed")
 @app_commands.describe(topic="Optional name, org, EFTA ID, or YYYY-MM-DD date to scan")
 async def epsteinscan(interaction: discord.Interaction, topic: str | None = None):
     await interaction.response.defer(scanning=True)
