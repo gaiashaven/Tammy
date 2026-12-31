@@ -1104,7 +1104,7 @@ class TriviaView(discord.ui.View):
             uid = str(interaction.user.id)
             if uid in answered:
                 await interaction.response.send_message(
-                    f"You already locked in **{answered[uid]['choice']}** for this round, Defender! 🐢",
+                    f"You locked in **{answered[uid]['choice']}** for this round, Defender!\n\n**Explanation:** {self.explanation}",
                     ephemeral=True,
                 )
                 return
