@@ -805,7 +805,8 @@ def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = 
     source_line = ""
     if source_url:
         source_label = format_source_label(source_url)
-        source_line = f"\n\n**Source:** [{source_label}]({source_url})"
+        safe_url = source_url.replace("(", "%28").replace(")", "%29")
+        source_line = f"\n\n**Source:** [{source_label}]({safe_url})"
 
     full_description = f"{header}{body}{topic_line}{source_line}"[:4000]
 
