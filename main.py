@@ -92,7 +92,7 @@ def extract_date_from_url(url: str) -> str:
         return format_month_year(f"{match.group(1)}-{match.group(2)}-01")
     return ""
 
-async def fetch_tavily_search(query: str) -> str:
+async def fetch_tavily_search(query: str, include_domains: list[str] | None = None) -> str:
     """Queries Tavily API for real-time news snippets, real dates, and live source URLs."""
     tavily_key = os.getenv("TAVILY_API_KEY")
     if not tavily_key:
