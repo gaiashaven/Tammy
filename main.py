@@ -376,9 +376,9 @@ async def happynews(interaction: discord.Interaction, topic: str = "renewable en
 @bot.tree.command(name="epsteinscan", description="Run an Epstein records radar scan and post to the feed")
 @app_commands.describe(topic="Optional name, org, EFTA ID, or YYYY-MM-DD date to scan")
 async def epsteinscan(interaction: discord.Interaction, topic: str | None = None):
-    await interaction.response.defer(thinking=True)
+    await interaction.response.defer(scanning=True)
     used_topic = await run_epstein_digest_once(topic or None)
-    await interaction.followup.send(f"Running e-radar scan for: **{used_topic}**.")
+    await interaction.followup.send(f"Ran e-Radar Scan For: **{used_topic}**.")
 
 
 TOOL_TAG_BLOCK_RE = re.compile(
@@ -765,7 +765,7 @@ VERDICT_COLORS = {
     "subjective": discord.Color.gold(),
     "open-ended": discord.Color.from_rgb(135, 206, 250),
     "clownery": discord.Color.pink(),
-    "epstein records": discord.Color.gold(),
+    "e-files declassified": discord.Color.gold(),
     "archive genocide": discord.Color.gold()}
 
 VERDICT_EMOJIS = {
@@ -777,7 +777,7 @@ VERDICT_EMOJIS = {
     "subjective": "<a:zsub:1581859553081954314>",
     "open-ended": "<a:zopen:1581860215119159336>",
     "clownery": "<a:zpnky:1581608472124858419>",
-    "epstein records": "<a:zcheck:1581484254020243542>",
+    "e-files declassified": "<a:zcheck:1581484254020243542>",
     "archive genocide": "<a:zcheck:1581484254020243542>"}
 
 
