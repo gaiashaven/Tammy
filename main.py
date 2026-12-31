@@ -375,12 +375,10 @@ async def happynews(interaction: discord.Interaction, topic: str = "renewable en
 
 @bot.tree.command(name="epsteinscan", description="Run an Epstein records radar scan and post to the feed")
 @app_commands.describe(topic="Optional name, org, EFTA ID, or YYYY-MM-DD date to scan")
-async def epsteinscan(interaction: discord.Interaction, topic: str = ""):
-    await interaction.response.defer(ephemeral=True)
+async def epsteinscan(interaction: discord.Interaction, topic: str | None = None):
+    await interaction.response.defer(thinking=True)
     used_topic = await run_epstein_digest_once(topic or None)
-    channel = bot.get_channel(EPSTEINFEED_CHANNEL_ID)
-    mention = channel.mention if channel else f"<#{EPSTEINFEED_CHANNEL_ID}>"
-    await interaction.followup.send(f"Posted Epstein radar scan for **{used_topic}** to {mention}.", ephemeral=True)
+    await interaction.followup.send(f"Running e-radar scan for: **{used_topic}**.")
 
 
 TOOL_TAG_BLOCK_RE = re.compile(
