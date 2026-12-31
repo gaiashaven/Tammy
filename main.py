@@ -16,7 +16,8 @@ TAMMY_ID = 1557954041605132390
 THIBBY_ID = 1560168560867938314  
 GOODNEWS_CHANNEL_ID = 1566486054666633336
 EPSTEINFEED_CHANNEL_ID = 1586509911754285148
-TRIVIA_CHANNEL_ID = 1565479774313382078
+ACTIVE_TRIVIA_CHANNEL_ID: int | None = None
+TRIVIA_STATE_FILE = "trivia_state.json"
 DEFAULT_NEWS_THUMBNAIL = "https://cdn.discordapp.com/attachments/1565474585112092762/1586533126807494676/IMG_7187.jpg?ex=6b31a59d&is=6b30541d&hm=abaff356cfbd4dc5b2a9caf7056a0bcda77f762f0209374d4a3744be5a276f4f&"
 LAST_NEWS_QUERY = ""
 LAST_EPSTEIN_TOPIC_IDX = -1
@@ -395,15 +396,21 @@ async def epsteinscan(interaction: discord.Interaction, topic: str | None = None
     await interaction.response.defer(scanning=True)
     used_topic = await run_epstein_digest_once(topic or None)
     await interaction.followup.send(f"Ran e-Radar Scan For: **{used_topic}**.")
-    
-@bot.tree.command(name="trivia", description="Post a teaching trivia question right now.")
+
+@bot.tree.command(name="trivia", description="Post a teaching trivia question and set this channel for daily trivia.")
 async def trivia_cmd(interaction: discord.Interaction):
-    await interaction.response.defer(thinking=True)
+    global ACTIVE_TRIVIA_CHANNEL_ID
+    ACTIVE_TRIVIA_CHANNEL_ID = interaction.channel.id
+
+    await interaction.response.defer(thinking=True, ephemeral=True)
     ok = await post_daily_trivia(interaction.channel)
     if ok:
-        await interaction.followup.send("Posted a fresh trivia question above! 🐢", ephemeral=True)
+        await interaction.followup.send(
+            f"Posted a fresh trivia question and locked to {interaction.channel.mention}! 🐢",
+            ephemeral=True,
+        )
     else:
-        await interaction.followup.send("My trivia circuits hiccuped—try again in a moment.", ephemeral=True)
+        await interaction.followup.send("My trivia circuits bugged! Try again in a moment.", ephemeral=True)
 
 
 TOOL_TAG_BLOCK_RE = re.compile(
@@ -1038,28 +1045,99 @@ def extract_v2_component_text(components) -> tuple[str, list[str]]:
     return "\n".join(texts), urls
 
 
+def _load_trivia_state() -> dict:
+    if not os.path.exists(TRIVIA_STATE_FILE):
+        return {}
+    try:
+        with open(TRIVIA_STATE_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _save_trivia_state(state: dict) -> None:
+    try:
+        with open(TRIVIA_STATE_FILE, "w", encoding="utf-8") as f:
+            json.dump(state, f, indent=2)
+    except Exception:
+        pass
+
 class TriviaView(discord.ui.View):
-    def __init__(self, correct_letter: str, explanation: str):
-        super().__init__(timeout=None)  # stays clickable all day
+    def __init__(self, message_id: int, correct_letter: str, explanation: str, topic: str):
+        super().__init__(timeout=None)
+        self.message_id = str(message_id)
         self.correct_letter = correct_letter.upper().strip()
         self.explanation = explanation
+        self.topic = topic
 
         for letter in ("A", "B", "C", "D"):
             button = discord.ui.Button(
                 label=letter,
                 style=discord.ButtonStyle.secondary,
-                custom_id=f"trivia_btn_{letter}",
+                custom_id=f"trivia:{self.message_id}:{letter}",
             )
             button.callback = self._make_callback(letter)
             self.add_item(button)
 
     def _make_callback(self, chosen: str):
         async def callback(interaction: discord.Interaction):
+            state = _load_trivia_state()
+            entry = state.get(self.message_id)
+            if not entry:
+                await interaction.response.send_message(
+                    "I couldn't find the saved record for this trivia round.",
+                    ephemeral=True,
+                )
+                return
+
+            if entry.get("revealed"):
+                await interaction.response.send_message(
+                    f"This round has already closed! The answer was **__{self.correct_letter}__**.\n\n**Explanation:** {self.explanation}",
+                    ephemeral=True,
+                )
+                return
+
+            answered = entry.setdefault("answered", {})
+            uid = str(interaction.user.id)
+            if uid in answered:
+                await interaction.response.send_message(
+                    f"You already locked in **{answered[uid]['choice']}** for this round, Defender! 🐢",
+                    ephemeral=True,
+                )
+                return
+
+            answered[uid] = {
+                "name": interaction.user.display_name,
+                "choice": chosen,
+            }
+            _save_trivia_state(state)
+
+            # Edit the embed footer to show everyone who answered
+            try:
+                embed = interaction.message.embeds[0]
+                names = ", ".join(v["name"] for v in answered.values())
+                footer_text = f"Topic: {self.topic.title()}\nAnswered: {names}"
+                if len(footer_text) > 2048:
+                    footer_text = footer_text[:2045] + "..."
+                embed.set_footer(text=footer_text)
+                await interaction.message.edit(embed=embed)
+            except Exception:
+                pass
+
             if chosen == self.correct_letter:
-                msg = f"<a:ztrue:1581855475614486670> **Spot on, Defender!** The answer is **__{self.correct_letter}__**.\n\n**Explanation:** {self.explanation}"
+                await interaction.response.send_message(
+                    f"<a:ztrue:1581855475614486670> **Spot on, Defender!** The answer is **__{self.correct_letter}__**.\n\n**Explanation:** {self.explanation}",
+                    ephemeral=True,
+                )
+                await interaction.channel.send(
+                    f"<a:ztrue:1581855475614486670> {interaction.user.mention} nailed today's trivia question!"
+                )
             else:
-                msg = f"<a:zfalse:1581853062744510644> **Close!** The right answer is **__{self.correct_letter}__**.\n\n**Explanation:** {self.explanation}"
-            await interaction.response.send_message(msg, ephemeral=True)
+                await interaction.response.send_message(
+                    f"<a:zfalse:1581853062744510644> **Close!** The right answer is **__{self.correct_letter}__**.\n\n**Explanation:** {self.explanation}",
+                    ephemeral=True,
+                )
+
         return callback
 
 
@@ -1107,13 +1185,27 @@ async def post_daily_trivia(channel: discord.TextChannel) -> bool:
             f"# Morning Trivia! <a:zopen:1581860215119159336>\n\n"
             f"{data['question']}\n\n{choices_text}"
         ),
-        color=0x08ffff,
+        color=0x08FFFF,
     )
     embed.set_author(name="Tammy's Test | Gaia's Haven 🪷")
     embed.set_footer(text=f"Topic: {data['topic'].title()}")
 
-    view = TriviaView(data["answer"], data["explanation"])
-    await channel.send(embed=embed, view=view)
+    msg = await channel.send(embed=embed)
+
+    state = _load_trivia_state()
+    state[str(msg.id)] = {
+        "channel_id": channel.id,
+        "topic": data["topic"],
+        "answer": data["answer"].upper().strip(),
+        "explanation": data["explanation"],
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "answered": {},
+        "revealed": False,
+    }
+    _save_trivia_state(state)
+
+    view = TriviaView(msg.id, data["answer"], data["explanation"], data["topic"])
+    await msg.edit(view=view)
     return True
 
 
@@ -1582,10 +1674,52 @@ async def epstein_digest_loop():
 async def before_epstein_digest_loop():
     await bot.wait_until_ready()
 
+@tasks.loop(minutes=15)
+async def trivia_reveal_loop():
+    state = _load_trivia_state()
+    now = datetime.now(timezone.utc)
+    changed = False
+
+    for msg_id, entry in state.items():
+        if entry.get("revealed"):
+            continue
+        created_at = datetime.fromisoformat(entry["created_at"])
+        if (now - created_at).total_seconds() < 24 * 3600:
+            continue
+
+        try:
+            channel = bot.get_channel(entry["channel_id"]) or await bot.fetch_channel(entry["channel_id"])
+            msg = await channel.fetch_message(int(msg_id))
+            embed = msg.embeds[0]
+
+            winners = [
+                v["name"]
+                for v in entry.get("answered", {}).values()
+                if v["choice"] == entry["answer"]
+            ]
+            winner_line = ", ".join(winners) if winners else "No one got it this time"
+
+            embed.description = (
+                f"{embed.description}\n\n"
+                f"**Answer:** __{entry['answer']}__\n"
+                f"**Explanation:** {entry['explanation']}\n"
+                f"**Got it right:** {winner_line}"
+            )
+            await msg.edit(embed=embed, view=None)  # removes buttons once closed
+            entry["revealed"] = True
+            changed = True
+        except Exception:
+            continue
+
+    if changed:
+        _save_trivia_state(state)
+
 @tasks.loop(hours=24)
 async def daily_trivia_loop():
-    channel = bot.get_channel(TRIVIA_CHANNEL_ID) or await bot.fetch_channel(TRIVIA_CHANNEL_ID)
-    if await _is_channel_on_cooldown(channel, hours=20):
+    if not ACTIVE_TRIVIA_CHANNEL_ID:
+        return  # wait until someone runs /trivia in a channel
+    channel = bot.get_channel(ACTIVE_TRIVIA_CHANNEL_ID) or await bot.fetch_channel(ACTIVE_TRIVIA_CHANNEL_ID)
+    if await _is_trivia_on_cooldown(channel, hours=20):
         return
     await post_daily_trivia(channel)
 
@@ -1595,6 +1729,8 @@ async def before_daily_trivia_loop():
     await bot.wait_until_ready()
 
 
+_REGISTERED_TRIVIA_VIEWS: set[str] = set()
+
 @bot.event
 async def on_ready():
     print("Tammy the Turtle is awake!")
@@ -1603,12 +1739,25 @@ async def on_ready():
         print(f"Synced {len(synced)} slash commands.")
     except Exception as e:
         print(f"Failed to sync commands: {e}")
+
     if GOODNEWS_CHANNEL_ID and not positive_news_loop.is_running():
         positive_news_loop.start()
     if EPSTEINFEED_CHANNEL_ID and not epstein_digest_loop.is_running():
         epstein_digest_loop.start()
-    if not daily_trivia_loop.is_running():
+
+    if (TRIVIA_CHANNEL_ID or ACTIVE_TRIVIA_CHANNEL_ID) and not daily_trivia_loop.is_running():
         daily_trivia_loop.start()
+
+    state = _load_trivia_state()
+    for msg_id, entry in state.items():
+        if not entry.get("revealed") and msg_id not in _REGISTERED_TRIVIA_VIEWS:
+            bot.add_view(
+                TriviaView(int(msg_id), entry["answer"], entry["explanation"], entry["topic"])
+            )
+            _REGISTERED_TRIVIA_VIEWS.add(msg_id)
+
+    if not trivia_reveal_loop.is_running():
+        trivia_reveal_loop.start()
     
 # Run Railway's environment variable
 bot.run(os.getenv("DISCORD_TOKEN"))
