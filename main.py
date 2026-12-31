@@ -838,6 +838,7 @@ def build_verdict_embed(raw_text: str, topic_text: str = "", author_name: str = 
         color=color,
         timestamp=datetime.now(timezone.utc),
     )
+    
     embed.set_author(name=author_name)
     embed.set_footer(text="Gaia's Haven 🪷 • Green AI Verification")
     return embed
@@ -1055,9 +1056,9 @@ class TriviaView(discord.ui.View):
     def _make_callback(self, chosen: str):
         async def callback(interaction: discord.Interaction):
             if chosen == self.correct_letter:
-                msg = f"<a:ztrue:1581855475614486670> **Spot on, Defender!** The answer is **{self.correct_letter}**.\n\n**Learn more:** {self.explanation}"
+                msg = f"<a:ztrue:1581855475614486670> **Spot on, Defender!** The answer is **__{self.correct_letter}__**.\n\n**Explanation:** {self.explanation}"
             else:
-                msg = f"<a:zfalse:1581853062744510644> **Close!** The right answer is **{self.correct_letter}**.\n\n**Learn more:** {self.explanation}"
+                msg = f"<a:zfalse:1581853062744510644> **Close!** The right answer is **__{self.correct_letter}__**.\n\n**Explanation:** {self.explanation}"
             await interaction.response.send_message(msg, ephemeral=True)
         return callback
 
@@ -1103,12 +1104,13 @@ async def post_daily_trivia(channel: discord.TextChannel) -> bool:
     choices_text = "\n".join(f"**{k}.** {v}" for k, v in data["choices"].items())
     embed = discord.Embed(
         description=(
-            f"# 🌱 Tammy's Morning Trivia <a:zopen:1581860215119159336>\n\n"
+            f"# Morning Trivia <a:zopen:1581860215119159336>\n\n"
             f"{data['question']}\n\n{choices_text}"
         ),
         color=0x08ffff,
     )
-    embed.set_footer(text=f"Topic: {data['topic'].title()} • Tap a button to check & learn")
+    embed.set_author(name="Tammy's Test | Gaia's Haven 🪷")
+    embed.set_footer(text=f"Topic: {data['topic'].title()}")
 
     view = TriviaView(data["answer"], data["explanation"])
     await channel.send(embed=embed, view=view)
