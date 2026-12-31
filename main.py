@@ -398,19 +398,22 @@ async def epsteinscan(interaction: discord.Interaction, topic: str | None = None
     await interaction.followup.send(f"Ran e-Radar Scan For: **{used_topic}**.")
 
 @bot.tree.command(name="trivia", description="Post a teaching trivia question and set this channel for daily trivia.")
-async def trivia_cmd(interaction: discord.Interaction):
+async def trivia_cmd(interaction: discord.Interaction, topic: str | None = None):
     global ACTIVE_TRIVIA_CHANNEL_ID
     ACTIVE_TRIVIA_CHANNEL_ID = interaction.channel.id
 
     await interaction.response.defer(thinking=True, ephemeral=True)
-    ok = await post_daily_trivia(interaction.channel)
-    if ok:
+    used_topic = await post_daily_trivia(interaction.channel, custom_topic=topic)
+    if used_topic:
         await interaction.followup.send(
-            f"Posted a fresh trivia question and locked to {interaction.channel.mention}! 🐢",
+            f"Posted a fresh trivia question on **{used_topic}** and locked daily trivia to {interaction.channel.mention}! 🐢",
             ephemeral=True,
         )
     else:
-        await interaction.followup.send("My trivia circuits bugged! Try again in a moment.", ephemeral=True)
+        await interaction.followup.send(
+            "My trivia circuits bugged! Try again in a moment.",
+            ephemeral=True,
+        )
 
 
 TOOL_TAG_BLOCK_RE = re.compile(
@@ -1141,8 +1144,8 @@ class TriviaView(discord.ui.View):
         return callback
 
 
-async def generate_daily_trivia() -> dict | None:
-    topic = random.choice(TRIVIA_TOPICS)
+async def generate_daily_trivia(custom_topic: str | None = None) -> dict | None:
+    topic = custom_topic.strip() if custom_topic and custom_topic.strip() else random.choice(TRIVIA_TOPICS)
     prompt = (
         "You are Tammy the Turtle, a chill, sharp cyborg educator for Gaia's Haven (solarpunk, lunarpunk, mutual aid, ecology). "
         "Write ONE multiple-choice trivia question that also teaches something useful and accurate. "
@@ -1174,10 +1177,10 @@ async def generate_daily_trivia() -> dict | None:
         return None
 
 
-async def post_daily_trivia(channel: discord.TextChannel) -> bool:
-    data = await generate_daily_trivia()
+async def post_daily_trivia(channel: discord.TextChannel, custom_topic: str | None = None) -> str | None:
+    data = await generate_daily_trivia(custom_topic)
     if not data:
-        return False
+        return None
 
     choices_text = "\n".join(f"**{k}.** {v}" for k, v in data["choices"].items())
     embed = discord.Embed(
@@ -1206,7 +1209,7 @@ async def post_daily_trivia(channel: discord.TextChannel) -> bool:
 
     view = TriviaView(msg.id, data["answer"], data["explanation"], data["topic"])
     await msg.edit(view=view)
-    return True
+    return data["topic"]
 
 
 def _pick_epstein_topic(custom_topic: str | None = None) -> str:
