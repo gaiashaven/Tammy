@@ -373,7 +373,7 @@ async def happynews(interaction: discord.Interaction, topic: str = "renewable en
 
     await interaction.followup.send(f"Posted to {channel.mention}!", ephemeral=True)
 
-@bot.tree.command(name="escan", description="Run an Epstein records radar scan and post to the feed")
+@bot.tree.command(name="epsteinscan", description="Run an Epstein records radar scan and post to the feed")
 @app_commands.describe(topic="Optional name, org, EFTA ID, or YYYY-MM-DD date to scan")
 async def epsteinscan(interaction: discord.Interaction, topic: str | None = None):
     await interaction.response.defer(scanning=True)
@@ -1162,7 +1162,7 @@ async def run_epstein_digest_once(custom_topic: str | None = None) -> str:
             trimmed_body = body_only[: last_punct + 1]
             raw_text = f"{prefix} {trimmed_body}\n\n({fallback_url})"
 
-    embed = build_verdict_embed(raw_text, topic_text=topic, author_name="Tammy's Epstein Radar")
+    embed = build_verdict_embed(raw_text, topic_text=topic, author_name="Tammy's Radar")
     await channel.send(embed=embed)
     VERDICT_COUNTS["Epstein Records"] += 1
     return topic
