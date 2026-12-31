@@ -1745,7 +1745,7 @@ async def on_ready():
     if EPSTEINFEED_CHANNEL_ID and not epstein_digest_loop.is_running():
         epstein_digest_loop.start()
 
-    if (TRIVIA_CHANNEL_ID or ACTIVE_TRIVIA_CHANNEL_ID) and not daily_trivia_loop.is_running():
+    if (ACTIVE_TRIVIA_CHANNEL_ID) and not daily_trivia_loop.is_running():
         daily_trivia_loop.start()
 
     state = _load_trivia_state()
