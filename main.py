@@ -1750,12 +1750,12 @@ async def trivia_reveal_loop():
     if changed:
         _save_trivia_state(state)
 
-@tasks.loop(hours=24)
+@tasks.loop(hours=4)
 async def daily_trivia_loop():
     if not ACTIVE_TRIVIA_CHANNEL_ID:
         return  # wait until someone runs /trivia in a channel
     channel = bot.get_channel(ACTIVE_TRIVIA_CHANNEL_ID) or await bot.fetch_channel(ACTIVE_TRIVIA_CHANNEL_ID)
-    if await _is_trivia_on_cooldown(channel, hours=20):
+    if await _is_trivia_on_cooldown(channel, hours=3):
         return
     await post_daily_trivia(channel)
 
