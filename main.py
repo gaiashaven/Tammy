@@ -431,7 +431,7 @@ async def check_cmd(interaction: discord.Interaction, topic: str):
                 text=f"Requested by {interaction.user.display_name} • Gaia's Haven 🪷 • Green AI Verification"
             )
             sent_msg = await interaction.followup.send(
-                content=f"🔎 {interaction.user.mention} ran `/check` for: **{topic}**",
+                content=f"{interaction.user.mention} ran `/check` for: *{topic}*",
                 embed=embed,
             )
             FACT_CHECK_BY_MSG_ID[sent_msg.id] = topic
