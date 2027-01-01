@@ -1185,7 +1185,7 @@ async def post_daily_trivia(channel: discord.TextChannel, custom_topic: str | No
     choices_text = "\n".join(f"**{k}.** {v}" for k, v in data["choices"].items())
     embed = discord.Embed(
         description=(
-            f"# Morning Trivia! <a:zopen:1581860215119159336>\n\n"
+            f"# Trivia! <a:zopen:1581860215119159336>\n\n"
             f"{data['question']}\n\n{choices_text}"
         ),
         color=0x08FFFF,
@@ -1717,7 +1717,7 @@ async def trivia_reveal_loop():
     if changed:
         _save_trivia_state(state)
 
-@tasks.loop(hours=24)
+@tasks.loop(hours=3)
 async def daily_trivia_loop():
     if not ACTIVE_TRIVIA_CHANNEL_ID:
         return  # wait until someone runs /trivia in a channel
