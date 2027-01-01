@@ -393,7 +393,7 @@ async def happynews(interaction: discord.Interaction, topic: str = "renewable en
 @bot.tree.command(name="epsteinscan", description="Run an Epstein records radar scan and post to the feed")
 @app_commands.describe(topic="Optional name, org, EFTA ID, or YYYY-MM-DD date to scan")
 async def epsteinscan(interaction: discord.Interaction, topic: str | None = None):
-    await interaction.response.defer(scanning=True)
+    await interaction.response.defer(Thinking=True)
     used_topic = await run_epstein_digest_once(topic or None)
     await interaction.followup.send(f"Ran e-Radar Scan For: **{used_topic}**.")
 
@@ -414,6 +414,37 @@ async def trivia_cmd(interaction: discord.Interaction, topic: str | None = None)
             "My trivia circuits bugged! Try again in a moment.",
             ephemeral=True,
         )
+
+@bot.tree.command(name="check", description="Fact-check a claim or topic with Tammy.")
+async def check_cmd(interaction: discord.Interaction, topic: str):
+    await interaction.response.defer(thinking=True)  # public so everyone sees who ran it
+
+    try:
+        text = await run_fact_check(topic)
+        if "verdict:" in text.lower():
+            embed = build_verdict_embed(
+                text,
+                topic_text=topic,
+                author_name="Tammy's Fact-Check",
+            )
+            embed.set_footer(
+                text=f"Requested by {interaction.user.display_name} • Gaia's Haven 🪷 • Green AI Verification"
+            )
+            sent_msg = await interaction.followup.send(
+                content=f"🔎 {interaction.user.mention} ran `/check` for: **{topic}**",
+                embed=embed,
+            )
+            FACT_CHECK_BY_MSG_ID[sent_msg.id] = topic
+        else:
+            await interaction.followup.send(
+                content=f"🔎 {interaction.user.mention} ran `/check` for: **{topic}**\n\n{text[:1800]}"
+            )
+    except Exception as e:
+        print(f"GreenPT error in /check: {e}")
+        if "503" in str(e):
+            await interaction.followup.send("⚠️ Uh oh. My technoturtle servers are overheating! Try your fact-check again in a moment.")
+        else:
+            await interaction.followup.send(f"⚠️ Green AI error: {e}"[:1900])
 
 
 TOOL_TAG_BLOCK_RE = re.compile(
@@ -1367,6 +1398,112 @@ async def run_epstein_digest_once(custom_topic: str | None = None) -> str:
     VERDICT_COUNTS["Epstein Records"] += 1
     return topic
 
+async def run_fact_check(claim: str) -> str:
+    """Runs Tammy's full fact-check pipeline (Google Fact Check + Tavily + Archive Genocide + Epstein + GreenPT)."""
+    response = {}
+    url = f"https://factchecktools.googleapis.com/v1alpha1/claims:search?query={urllib.parse.quote(claim)}&key={GOOGLE_FACT_CHECK_API_KEY}"
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url) as resp:
+                if resp.status == 200:
+                    response = await resp.json()
+    except Exception:
+        response = {}
+
+    google_context = ""
+    try:
+        if response and "claims" in response and len(response["claims"]) > 0:
+            first_claim = response["claims"][0]
+            claim_text = first_claim.get("text", "Unknown Claim")
+            review = first_claim.get("claimReview", [{}])[0]
+            pub_data = review.get("publisher", {})
+            publisher = pub_data.get("name", "Unknown Source") if isinstance(pub_data, dict) else "Unknown Source"
+            review_url = review.get("url", "No Link Provided")
+            verdict = review.get("textualRating", "No clear verdict")
+            raw_date = review.get("reviewDate", first_claim.get("claimDate", "Unknown Date"))
+            clean_date = format_month_year(raw_date)
+
+            google_context = (
+                f"Google Fact Check Database Match:\n"
+                f"Claim: {claim_text}\n"
+                f"Publisher: {publisher}\n"
+                f"Existing Verdict: {verdict}\n"
+                f"Published Date: {clean_date}\n"
+                f"Source URL: {review_url}\n\n"
+            )
+    except Exception as e:
+        print(f"Google Fact Check parse error (ignoring): {e}")
+        google_context = ""
+
+    SYSTEM_PROMPT = (
+        "You are Tammy, a sharp, chill cyborg fact-checker. "
+        "Write from the first-person perspective ('I found', 'I checked', 'my sources show') in a natural tone. "
+        "When citing epsteinnetwork.org records, cite the official PDF URL if one is in the data, epsteinnetwork.org for broad name overviews, or the exact shard URL if no PDF URL is provided. When citing Archive Genocide records, prioritize the clip's page_url or source_post link and never cite api.archivegenocide.com/v1/ or API doc URLs."
+        "Output ONLY the requested fact-check structure with no extra filler."
+        "Never include conversational filler, meta-commentary, reasoning steps, sentence counts, hyphens, en dashes, or em dashes. Use commas or periods instead."
+    )
+
+    tavily_context = await fetch_tavily_search(claim)
+    archive_context = await fetch_archive_genocide(claim)
+
+    doc_match = re.search(r"\b(EFTA\d+|HOUSE_OVERSIGHT_\d+)\b", claim, re.IGNORECASE)
+    date_match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", claim)
+    should_check_epstein = bool(
+        doc_match
+        or date_match
+        or re.search(r"\b(epstein|maxwell|doc(?:ument)?\s*#?\w+)\b", claim, re.IGNORECASE)
+    )
+    epstein_context = (
+        await fetch_epstein_records(
+            claim,
+            date_str=date_match.group(1) if date_match else "",
+            doc_id=doc_match.group(1).upper() if doc_match else "",
+            mode="doc" if doc_match else ("date" if date_match else "auto"),
+        )
+        if should_check_epstein
+        else ""
+    )
+
+    completion = green_client.chat.completions.create(
+        model="glm-5.3",
+        stop=["\nUser message:", "\n== ==", "== ==", "\n## "],
+        messages=[
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": (
+                    f"Context Data:\n{google_context}{tavily_context}\n\n{archive_context}\n\n{epstein_context}\n\n"
+                    f"Claim to verify: {claim}\n\n"
+                    "Strictly follow this exact format and nothing else:\n"
+                    "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**. Dated and published in [Date]. [One sentence summary of the verification].\n\n"
+                    "[One sentence interesting context fact].\n\n"
+                    "([Real Source URL])\n\n"
+                    "CRITICAL DATE RULE: Replace [Date] with the 'Published Date:' value from the matching source in Context Data (e.g. December, 2026). Only if 'Published Date:' says 'Not provided in metadata' AND no date appears in the URL or snippet, replace [Date] with 'recent registries'.\n"
+                    "CRITICAL LENGTH RULE: Keep both sentences brief and concise so they never get cut off.\n"
+                    "VERDICT RULES:\n"
+                    "- Use 'True', 'False', 'Partially True', or 'Misleading' when evaluating a factual claim.\n"
+                    "- Use 'Open-Ended' when the user asks a broad (like 'what', 'which', 'who', 'how', 'why', 'when', or 'where') or asks for a definition, list, or explanation.\n"
+                    "- Use 'Clownery' if the claim is satire, parody, or an obvious joke/meme.\n"
+                    "- Use 'Subjective' if the claim can be interpreted as subjective. 'Unverified' if live search results do not confirm or refute the claim.\n"
+                ),
+            },
+        ],
+        temperature=0.0,
+        max_tokens=650,
+    )
+
+    raw = completion.choices[0].message
+    text = getattr(raw, "content", "") or getattr(raw, "reasoning_content", "") or ""
+    text = text.strip()
+
+    verdict_pos = text.lower().find("verdict:")
+    if verdict_pos != -1:
+        prefix_start = text.rfind("**", 0, verdict_pos)
+        text = text[prefix_start if prefix_start != -1 else verdict_pos:].strip()
+
+    if not text:
+        raise ValueError("Empty reply from GreenPT")
+    return text
 
 @bot.event
 async def on_message(message):
@@ -1385,84 +1522,83 @@ async def on_message(message):
     triggered = matched_phrase is not None
 
     if triggered:
-      try:
-        await message.add_reaction("<a:zcheck:1581484254020243542>")
-      except Exception as e:
-        print(f"Failed to add fact-check reaction: {e}")
+        try:
+            await message.add_reaction("<a:zcheck:1581484254020243542>")
+        except Exception as e:
+            print(f"Failed to add fact-check reaction: {e}")
     elif bot.user in message.mentions or "tammy" in content:
-      try:
-        await message.add_reaction("<a:zylw:1581484177189109820>")
-      except Exception as e:
-        print(f"Failed to add chat reaction: {e}")
+        try:
+            await message.add_reaction("<a:zylw:1581484177189109820>")
+        except Exception as e:
+            print(f"Failed to add chat reaction: {e}")
 
     if not triggered:
-      replied_to_tammy = False
-      replied_context = ""
-      if message.reference and message.reference.message_id:
-        try:
-          ref_msg = (
-              message.reference.resolved
-              or await message.channel.fetch_message(
-                  message.reference.message_id
-              )
-          )
-          if ref_msg:
-            embed_texts = []
-            for emb in ref_msg.embeds:
-              parts = [p for p in [emb.title, emb.description] if p]
-              for fld in emb.fields:
-                parts.append(f"{fld.name}: {fld.value}")
-              if parts:
-                embed_texts.append("\n".join(parts))
+        replied_to_tammy = False
+        replied_context = ""
+        if message.reference and message.reference.message_id:
+            try:
+                ref_msg = (
+                    message.reference.resolved
+                    or await message.channel.fetch_message(message.reference.message_id)
+                )
+                if ref_msg:
+                    embed_texts = []
+                    for emb in ref_msg.embeds:
+                        parts = [p for p in [emb.title, emb.description] if p]
+                        for fld in emb.fields:
+                            parts.append(f"{fld.name}: {fld.value}")
+                        if parts:
+                            embed_texts.append("\n".join(parts))
 
-            v2_text, v2_urls = extract_v2_component_text(getattr(ref_msg, "components", None))
-            url_line = f"Links: {', '.join(v2_urls)}" if v2_urls else ""
-            combined_ref = "\n".join(
-                [p for p in [ref_msg.content, *embed_texts, v2_text, url_line] if p]
-            ).strip()
-            
-            if ref_msg.author == bot.user:
-              replied_to_tammy = True
-              replied_context = f"Previous message you sent:\n{combined_ref}"
-            else:
-              replied_context = (
-                  f"Message from {ref_msg.author.display_name} that the user is"
-                  f" replying to:\n{combined_ref}"
-              )
-        except Exception:
-          pass
+                    v2_text, v2_urls = extract_v2_component_text(getattr(ref_msg, "components", None))
+                    url_line = f"Links: {', '.join(v2_urls)}" if v2_urls else ""
+                    combined_ref = "\n".join(
+                        [p for p in [ref_msg.content, *embed_texts, v2_text, url_line] if p]
+                    ).strip()
 
-      if message.author.id == THIBBY_ID:
-        sender_note = (
-            "You are replying directly to your baby brother Thibby the Avaturtle. Address Thibby as bratty siblings do, such as your brortle or little bro."
-        )
-      else:
-        sender_note = (
-            f"You are replying to {message.author.display_name} (a Haven member)."
-        )
-      full_context = f"{sender_note}\n{replied_context}".strip()
-    
-      if bot.user in message.mentions or "tammy" in content or replied_to_tammy:
-        async with message.channel.typing():
-          reply = await handle_conversational_reply(
-              message, message.content, full_context
-          )
-        if reply and reply.strip():
-          has_verdict = (
-              reply.lower().startswith("**verdict:")
-              or reply.lower().startswith("verdict:")
-          )
-          has_link = bool(URL_PATTERN.search(reply)) or "archivegenocide.com/v/" in reply.lower()
+                    if ref_msg.author == bot.user:
+                        replied_to_tammy = True
+                        replied_context = f"Previous message you sent:\n{combined_ref}"
+                    else:
+                        replied_context = (
+                            f"Message from {ref_msg.author.display_name} that the user is"
+                            f" replying to:\n{combined_ref}"
+                        )
+            except Exception:
+                pass
 
-          if has_verdict or has_link:
-            embed = build_verdict_embed(
-                reply,
-                topic_text=replied_context or message.content,
-                author_name="Follow-Up Thread" if replied_to_tammy else "Tammy's Quick Check",
+        if message.author.id == THIBBY_ID:
+            sender_note = (
+                "You are replying directly to your baby brother Thibby the Avaturtle. "
+                "Address Thibby as bratty siblings do, such as your brortle or little bro."
             )
-            await message.channel.send(embed=embed)
-          else: 
-            await message.channel.send(reply[:1900])
+        else:
+            sender_note = (
+                f"You are replying to {message.author.display_name} (a Haven member)."
+            )
+        full_context = f"{sender_note}\n{replied_context}".strip()
+
+        if bot.user in message.mentions or "tammy" in content or replied_to_tammy:
+            async with message.channel.typing():
+                reply = await handle_conversational_reply(
+                    message, message.content, full_context
+                )
+            if reply and reply.strip():
+                has_verdict = (
+                    reply.lower().startswith("**verdict:")
+                    or reply.lower().startswith("verdict:")
+                )
+                has_link = bool(URL_PATTERN.search(reply)) or "archivegenocide.com/v/" in reply.lower()
+
+                if has_verdict or has_link:
+                    embed = build_verdict_embed(
+                        reply,
+                        topic_text=replied_context or message.content,
+                        author_name="Follow-Up Thread" if replied_to_tammy else "Tammy's Quick Check",
+                    )
+                    await message.channel.send(embed=embed)
+                else:
+                    await message.channel.send(reply[:1900])
 
     if triggered:
         words = message.content.split()
@@ -1472,8 +1608,10 @@ async def on_message(message):
 
         if message.reference:
             try:
-                replied_msg = (message.reference.resolved) or await message.channel.fetch_message(message.reference.message_id)
-                
+                replied_msg = (
+                    message.reference.resolved
+                    or await message.channel.fetch_message(message.reference.message_id)
+                )
                 if replied_msg:
                     emb_parts = [
                         piece
@@ -1495,117 +1633,13 @@ async def on_message(message):
         if not claim:
             await message.channel.send("Please provide a claim for me to check!")
             return
-            
-        response = {}
-        async with message.channel.typing():
-            url = f"https://factchecktools.googleapis.com/v1alpha1/claims:search?query={urllib.parse.quote(claim)}&key={GOOGLE_FACT_CHECK_API_KEY}"
-            try:
-                async with aiohttp.ClientSession() as session:
-                    async with session.get(url) as resp:
-                        if resp.status == 200:
-                            response = await resp.json()
-            except Exception:
-                response = {}
 
-        google_context = ""
         try:
-            if response and "claims" in response and len(response["claims"]) > 0:
-                first_claim = response["claims"][0]
-                claim_text = first_claim.get("text", "Unknown Claim")
-                review = first_claim.get("claimReview", [{}])[0]
-                pub_data = review.get("publisher", {})
-                publisher = pub_data.get("name", "Unknown Source") if isinstance(pub_data, dict) else "Unknown Source"
-                review_url = review.get("url", "No Link Provided")
-                verdict = review.get("textualRating", "No clear verdict")
-                raw_date = review.get("reviewDate", first_claim.get("claimDate", "Unknown Date"))
-                clean_date = format_month_year(raw_date)
-            
-                google_context = (
-                    f"Google Fact Check Database Match:\n"
-                    f"Claim: {claim_text}\n"
-                    f"Publisher: {publisher}\n"
-                    f"Existing Verdict: {verdict}\n"
-                    f"Published Date: {clean_date}\n"
-                    f"Source URL: {review_url}\n\n"
-                )
-        except Exception as e:
-            print(f"Google Fact Check parse error (ignoring): {e}")
-            google_context = ""
-        
-        try:
-            SYSTEM_PROMPT = (
-                "You are Tammy, a sharp, chill cyborg fact-checker. "
-                "Write from the first-person perspective ('I found', 'I checked', 'my sources show') in a natural tone. "
-                "When citing epsteinnetwork.org records, cite the official PDF URL if one is in the data, epsteinnetwork.org for broad name overviews, or the exact shard URL if no PDF URL is provided. When citing Archive Genocide records, prioritize the clip's page_url or source_post link and never cite api.archivegenocide.com/v1/ or API doc URLs."
-                "Output ONLY the requested fact-check structure with no extra filler."
-                "Never include conversational filler, meta-commentary, reasoning steps, sentence counts, hyphens, en dashes, or em dashes. Use commas or periods instead."
-            )
-            
-            
-            tavily_context = await fetch_tavily_search(claim)
-            archive_context = await fetch_archive_genocide(claim)
-    
-            doc_match = re.search(r"\b(EFTA\d+|HOUSE_OVERSIGHT_\d+)\b", claim, re.IGNORECASE)
-            date_match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", claim)
-            should_check_epstein = bool(
-                doc_match
-                or date_match
-                or re.search(r"\b(epstein|maxwell|doc(?:ument)?\s*#?\w+)\b", claim, re.IGNORECASE)
-            )
-            epstein_context = (
-                await fetch_epstein_records(
-                    claim,
-                    date_str=date_match.group(1) if date_match else "",
-                    doc_id=doc_match.group(1).upper() if doc_match else "",
-                    mode="doc" if doc_match else ("date" if date_match else "auto"),
-                )
-                if should_check_epstein
-                else ""
-            )
-            
-            completion = green_client.chat.completions.create(
-                model="glm-5.3", 
-                stop=["\nUser message:", "\n== ==", "== ==", "\n## "],
-                messages=[
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {
-                        "role": "user", 
-                        "content": (
-                            f"Context Data:\n{google_context}{tavily_context}\n\n{archive_context}\n\n{epstein_context}\n\n"
-                            f"Claim to verify: {claim}\n\n"
-                            "Strictly follow this exact format and nothing else:\n"
-                            "**Verdict: [True/False/Partially True/Subjective/Open-ended/Misleading/Unverified/Clownery]**. Dated and published in [Date]. [One sentence summary of the verification].\n\n"
-                            "[One sentence interesting context fact].\n\n"
-                            "([Real Source URL])\n\n"
-                            "CRITICAL DATE RULE: Replace [Date] with the 'Published Date:' value from the matching source in Context Data (e.g. December, 2026). Only if 'Published Date:' says 'Not provided in metadata' AND no date appears in the URL or snippet, replace [Date] with 'recent registries'.\n"
-                            "CRITICAL LENGTH RULE: Keep both sentences brief and concise so they never get cut off.\n"
-                            "VERDICT RULES:\n"
-                             "- Use 'True', 'False', 'Partially True', or 'Misleading' when evaluating a factual claim.\n"
-                             "- Use 'Open-Ended' when the user asks a broad (like 'what', 'which', 'who', 'how', 'why', 'when', or 'where') or asks for a definition, list, or explanation.\n"
-                             "- Use 'Clownery' if the claim is satire, parody, or an obvious joke/meme.\n"
-                             "- Use 'Subjective' if the claim can be interpreted as subjective. 'Unverified' if live search results do not confirm or refute the claim.\n"
-                        )
-                    }
-                ],
-                temperature=0.0,
-                max_tokens=650
-            )
-            
-            raw = completion.choices[0].message
-            text = getattr(raw, 'content', '') or getattr(raw, 'reasoning_content', '') or ''
-            text = text.strip()
-
-            # Trim any accidental text before **Verdict:
-            verdict_pos = text.lower().find("verdict:")
-            if verdict_pos != -1:
-                prefix_start = text.rfind("**", 0, verdict_pos)
-                text = text[prefix_start if prefix_start != -1 else verdict_pos:].strip()
-            
-            if not text:
-                raise ValueError("Empty reply from GreenPT")
+            async with message.channel.typing():
+                text = await run_fact_check(claim)
 
             if "verdict:" in text.lower():
-                embed = build_verdict_embed(text, topic_text=claim, author_name="Tammy's Fact-Check",)
+                embed = build_verdict_embed(text, topic_text=claim, author_name="Tammy's Fact-Check")
                 sent_msg = await message.channel.send(embed=embed)
                 FACT_CHECK_BY_MSG_ID[sent_msg.id] = claim
                 try:
@@ -1614,7 +1648,6 @@ async def on_message(message):
                     print(f"Failed to record fact-check: {e}")
             else:
                 await message.channel.send(text[:1900])
-            
         except Exception as e:
             print(f"GreenPT error: {e}")
             if "503" in str(e):
