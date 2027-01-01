@@ -1750,7 +1750,7 @@ async def trivia_reveal_loop():
     if changed:
         _save_trivia_state(state)
 
-@tasks.loop(hours=3)
+@tasks.loop(hours=24)
 async def daily_trivia_loop():
     if not ACTIVE_TRIVIA_CHANNEL_ID:
         return  # wait until someone runs /trivia in a channel
