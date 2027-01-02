@@ -1217,7 +1217,7 @@ async def post_daily_trivia(channel: discord.TextChannel, custom_topic: str | No
     choices_text = "\n".join(f"**{k}.** {v}" for k, v in data["choices"].items())
     embed = discord.Embed(
         description=(
-            f"# Trivia! <a:zopen:1581860215119159336>\n\n"
+            f"# Daily Trivia! <a:zopen:1581860215119159336>\n\n"
             f"{data['question']}\n\n{choices_text}"
         ),
         color=0x08FFFF,
